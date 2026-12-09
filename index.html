@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#154c4a">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon-192.png">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'none'; object-src 'none'">
+  <title>Cuaderno Educadora</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <!-- Pantalla de acceso -->
+  <section id="login" class="login hidden">
+    <div class="login-card">
+      <div class="login-mark">✎</div>
+      <h1>Cuaderno Educadora</h1>
+      <p id="login-sub" class="muted"></p>
+      <form id="login-form" autocomplete="off">
+        <input type="password" id="pw1" placeholder="Contraseña" required>
+        <input type="password" id="pw2" placeholder="Repite la contraseña" class="hidden">
+        <p id="login-warning" class="warning hidden">
+          Apunta esta contraseña en un sitio seguro. <strong>Si la olvidas, no hay forma de recuperar los datos</strong>:
+          están cifrados y nadie puede abrirlos sin ella.
+        </p>
+        <p id="login-error" class="error"></p>
+        <button type="submit" class="btn primary wide" id="login-btn">Entrar</button>
+      </form>
+      <p class="tiny muted">Los datos se guardan solo en este dispositivo, cifrados. No se envía nada a internet.</p>
+    </div>
+  </section>
+
+  <!-- Aplicación -->
+  <div id="app" class="shell hidden">
+    <nav class="sidebar">
+      <div class="brand"><span class="brand-mark">✎</span><span>Cuaderno</span></div>
+      <button class="nav" data-nav="inicio" title="Inicio"><span class="ico">⌂</span>Inicio</button>
+      <button class="nav" data-nav="ninos" title="Niños"><span class="ico">☺</span>Niños</button>
+      <button class="nav" data-nav="agenda" title="Agenda"><span class="ico">◷</span>Agenda</button>
+      <button class="nav" data-nav="ajustes" title="Ajustes"><span class="ico">⚙</span>Ajustes</button>
+      <div class="sidebar-foot">
+        <button class="btn ghost-light wide" data-action="lock" title="Bloquear">🔒 Bloquear</button>
+        <p class="tiny" id="save-status">Guardado</p>
+      </div>
+    </nav>
+    <main id="view" class="view"></main>
+  </div>
+
+  <dialog id="modal"></dialog>
+  <div id="toast" class="toast"></div>
+
+  <script src="storage-web.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
