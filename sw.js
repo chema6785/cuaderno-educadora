@@ -1,6 +1,6 @@
 // Guarda los archivos de la app en el móvil para que funcione sin internet.
 // Los DATOS no pasan por aquí: están cifrados en IndexedDB y nunca salen del dispositivo.
-const VERSION = 'cuaderno-1.12.0-1797023417362';
+const VERSION = 'cuaderno-1.13.0-1797023701960';
 const ARCHIVOS = ['./', 'index.html', 'styles.css', 'app.js', 'storage-web.js', 'manifest.webmanifest',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/maskable-512.png'];
 

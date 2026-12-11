@@ -276,11 +276,14 @@ function irANino(id, tab = 'diario') { S.view = 'nino'; S.childId = id; S.tab = 
 function render() {
   document.querySelectorAll('.nav').forEach(b => b.classList.toggle('active', b.dataset.nav === (S.view === 'nino' ? 'ninos' : S.view)));
   const v = $('#view');
-  const vistas = { inicio: vInicio, ninos: vNinos, nino: vNino, recuento: vRecuento, agenda: vAgenda, ayuda: vAyuda, ajustes: vAjustes };
+  const vistas = { inicio: vInicio, ninos: vNinos, nino: vNino, recuento: vRecuento, horario: vHorario, agenda: vAgenda, ayuda: vAyuda, ajustes: vAjustes };
   v.innerHTML = (vistas[S.view] || vInicio)();
   if (S.view === 'nino') montarNino();
   if (S.view === 'ninos') montarNinos();
   if (S.view === 'ajustes') pintarHuella();
+  // Al entrar en el horario, bajar hasta lo que toca ahora
+  if (S.view === 'horario' && render.ultima !== 'horario') setTimeout(() => ($('.hz.ahora') || $('.hz.sig'))?.scrollIntoView({ block: 'center' }), 30);
+  render.ultima = S.view;
 }
 
 // ======================= Vista: Inicio =======================
@@ -305,6 +308,7 @@ function bloqueHorario() {
     <div><span class="muted tiny">AHORA</span><div class="h-act">${ahora.length ? ahora.map(x => `<strong>${esc(x.txt)}</strong> <span class="muted">${x.ini}–${x.fin}</span>${enlace(x.txt)}`).join('<br>') : '<span class="muted">—</span>'}</div></div>
     <div><span class="muted tiny">SIGUIENTE</span><div class="h-act">${sig ? `<strong>${esc(sig.txt)}</strong> <span class="muted">a las ${sig.ini}</span>` : '<span class="muted">Nada más hoy</span>'}</div></div>
     ${finde ? '<div class="h-finde">📱 Fin de semana: tienen el móvil todo el día</div>' : ''}
+    <div class="h-ver"><button class="btn small" data-nav="horario">🕘 Ver horario completo</button></div>
   </div>`;
 }
 
@@ -732,9 +736,52 @@ function listaRecordatorios(lista, sinNombre) {
 function tAgendaNino(n) { return listaRecordatorios(D.recordatorios.filter(r => r.ninoId === n.id), true); }
 
 function vAgenda() {
-  return `<div class="view-head"><div><h1>Agenda</h1><p class="muted" style="margin:4px 0 0">Citas médicas, juzgado, colegio, documentación, reuniones…</p></div></div>
+  return `<div class="view-head"><div><h1>Agenda</h1><p class="muted" style="margin:4px 0 0">Citas médicas, juzgado, colegio, documentación, reuniones…</p></div>
+    <div class="actions"><button class="btn" data-nav="horario">🕘 Horario del centro</button></div></div>
   ${listaRecordatorios(D.recordatorios)}`;
 }
+
+// ======================= Vista: Horario del día =======================
+function iconoActividad(txt) {
+  const s = sinTildes(txt);
+  return /desayun/.test(s) ? '☕' : /comida|almuerz/.test(s) ? '🍲' : /cena/.test(s) ? '🍽️' : /duch/.test(s) ? '🚿' : /movil/.test(s) ? '📱'
+    : /siesta|descans/.test(s) && !/higien/.test(s) ? '😴' : /despert|camas/.test(s) ? '🛏️' : /refuerzo|formativ|clase|estudi/.test(s) ? '📚'
+    : /deporte|futbol|gimnas/.test(s) ? '🏃' : /taller|manualidad|ocio/.test(s) ? '🎨' : /higien|dormir|noche/.test(s) ? '🌙' : '🕘';
+}
+function vHorario() {
+  const h = horario(), min = ahoraMin(), finde = esFinde(hoyISO());
+  const citas = D.recordatorios.filter(r => !r.hecho && r.fecha === hoyISO() && r.hora).sort((a, b) => a.hora.localeCompare(b.hora));
+  // Se juntan las actividades del horario y las citas de hoy, ordenadas por hora
+  const filas = [...h.map(x => ({ ...x, tipo: 'h' })), ...citas.map(r => ({ ini: r.hora, fin: '', txt: r.titulo, tipo: 'c', r }))]
+    .sort((a, b) => aMin(a.ini) - aMin(b.ini));
+  const sig = h.find(x => aMin(x.ini) > min);
+  const fila = x => {
+    const ahora = x.tipo === 'h' && min >= aMin(x.ini) && min < aMin(x.fin);
+    const pasado = x.tipo === 'h' ? min >= aMin(x.fin) : min > aMin(x.ini) + 30;
+    const c = x.tipo === 'h' ? categoriaDe(x.txt) : null;
+    const movilFinde = c?.cat === 'moviles' && finde;
+    const pct = ahora ? Math.round((min - aMin(x.ini)) / Math.max(1, aMin(x.fin) - aMin(x.ini)) * 100) : 0;
+    const boton = c?.k && !movilFinde ? `<button class="btn small" data-action="irRecuento" data-k="${c.k}">Recuento</button>` : '';
+    return `<div class="hz ${ahora ? 'ahora' : pasado ? 'pasado' : ''} ${x === sig ? 'sig' : ''} ${x.tipo === 'c' ? 'cita' : ''}">
+      <div class="hz-hora">${x.ini}${x.fin ? `<span>${x.fin}</span>` : ''}</div>
+      <div class="hz-ico">${x.tipo === 'c' ? '📅' : iconoActividad(x.txt)}</div>
+      <div class="hz-txt">
+        ${ahora ? '<span class="hz-etq">AHORA</span>' : x === sig ? '<span class="hz-etq sig">SIGUIENTE</span>' : ''}
+        <strong>${esc(x.txt)}</strong>${movilFinde ? ' <span class="muted tiny">· fin de semana: tienen el móvil todo el día</span>' : ''}
+        ${x.tipo === 'c' ? `<div class="muted tiny">Cita de la agenda${x.r.ninoId ? ' · ' + esc(nombreNino(nino(x.r.ninoId))) : ''}</div>` : ''}
+        ${ahora ? `<div class="hz-prog"><span style="width:${pct}%"></span></div><div class="muted tiny">Termina a las ${x.fin} (quedan ${aMin(x.fin) - min} min)</div>` : ''}
+      </div>
+      <div class="hz-acc">${boton}</div>
+    </div>`;
+  };
+  return `<div class="view-head"><div><h1>Horario del centro</h1>
+      <p class="muted" style="margin:4px 0 0">${fmtFecha(hoyISO(), true).replace(/^./, c => c.toUpperCase())} · son las ${new Date().toTimeString().slice(0, 5)}${finde ? ' · fin de semana' : ''}</p></div>
+    <div class="actions"><button class="btn" data-action="editarHorario">✏️ Cambiar horario</button></div></div>
+  <div class="card horario-lista" style="max-width:820px">${filas.length ? filas.map(fila).join('') : '<div class="empty">No hay horario. Añádelo en Ajustes.</div>'}</div>
+  <p class="muted tiny" style="max-width:820px">Las citas de la agenda de hoy con hora salen también aquí. El horario se cambia en Ajustes → Horario del centro.</p>`;
+}
+// Mientras se ve el horario, se actualiza cada minuto (para que «Ahora» vaya avanzando)
+setInterval(() => { if (D && S.view === 'horario' && !$('#modal').open) render(); }, 60000);
 
 // ======================= Recuento: comidas y duchas por cama =======================
 // D.registros: un elemento por niño y día → { id: 'fecha|ninoId', fecha, ninoId, d, a, c, u, ut, p }
@@ -1908,6 +1955,7 @@ const ACCIONES = {
         <p class="muted tiny">Solo lleva el horario (actividades y horas), ningún dato de los niños. Si cambias el horario, borra los eventos antiguos del calendario e importa el nuevo.</p>`,
     });
   },
+  editarHorario: () => { S.view = 'ajustes'; render(); setTimeout(() => { const t = $('#aj-horario'); if (t) { t.scrollIntoView({ block: 'center' }); t.focus(); } }, 50); },
   irRecuento: d => { S.view = 'recuento'; S.recTipo = d.k; S.recVista = 'camas'; S.recFecha = hoyISO(); if (d.k === 'u') S.recTurno = turnoPorHora(); render(); },
   horarioDef: () => confirmar('Restablecer horario', 'Se volverá a poner el horario de ejemplo. Lo que hayas cambiado se perderá.', 'Restablecer', () => { delete D.ajustes.horario; guardar(); render(); }),
   moduloMas: () => { D.ajustes.modulos = [...(D.ajustes.modulos || []), { nombre: '', desde: '', hasta: '' }]; guardar(); render(); },
