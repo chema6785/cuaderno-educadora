@@ -774,11 +774,11 @@ function vHorario() {
       <div class="hz-acc">${boton}</div>
     </div>`;
   };
-  return `<div class="view-head"><div><h1>Horario del centro</h1>
+  return `<div class="horario-pag"><div class="view-head"><div><h1>Horario del centro</h1>
       <p class="muted" style="margin:4px 0 0">${fmtFecha(hoyISO(), true).replace(/^./, c => c.toUpperCase())} · son las ${new Date().toTimeString().slice(0, 5)}${finde ? ' · fin de semana' : ''}</p></div>
     <div class="actions"><button class="btn" data-action="editarHorario">✏️ Cambiar horario</button></div></div>
-  <div class="card horario-lista" style="max-width:820px">${filas.length ? filas.map(fila).join('') : '<div class="empty">No hay horario. Añádelo en Ajustes.</div>'}</div>
-  <p class="muted tiny" style="max-width:820px">Las citas de la agenda de hoy con hora salen también aquí. El horario se cambia en Ajustes → Horario del centro.</p>`;
+  <div class="card horario-lista">${filas.length ? filas.map(fila).join('') : '<div class="empty">No hay horario. Añádelo en Ajustes.</div>'}</div>
+  <p class="muted tiny">Las citas de la agenda de hoy con hora salen también aquí. El horario se cambia en Ajustes → Horario del centro.</p></div>`;
 }
 // Mientras se ve el horario, se actualiza cada minuto (para que «Ahora» vaya avanzando)
 setInterval(() => { if (D && S.view === 'horario' && !$('#modal').open) render(); }, 60000);

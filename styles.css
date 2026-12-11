@@ -231,8 +231,9 @@ table.simple tr:last-child td { border-bottom: none; }
 .mapa-camas { max-height: 55vh; overflow-y: auto; padding: 2px; }
 
 /* ---------- Horario de hoy (Inicio) ---------- */
-.horario-hoy { display: flex; flex-wrap: wrap; gap: 10px 28px; align-items: flex-start; background: #eef5f4; border: 1px solid #cfe3e0; border-radius: 12px; padding: 12px 16px; margin-bottom: 18px; }
-.horario-hoy > div { min-width: 200px; }
+.horario-hoy { display: flex; flex-wrap: wrap; gap: 10px 28px; align-items: center; background: #eef5f4; border: 1px solid #cfe3e0; border-radius: 12px; padding: 12px 16px; margin-bottom: 18px; }
+.horario-hoy > div { min-width: 0; flex: 1 1 220px; }
+.horario-hoy > .h-ver { flex: 0 0 auto; }
 .horario-hoy .tiny { letter-spacing: .06em; font-weight: 700; }
 .h-act { margin-top: 2px; line-height: 1.6; }
 .h-act .btn.small { padding: 2px 10px; margin-left: 6px; }
@@ -240,14 +241,17 @@ table.simple tr:last-child td { border-bottom: none; }
 .modulo-fila { align-items: center; gap: 8px; margin-bottom: 6px; flex-wrap: wrap; }
 .rec-modulos { margin-bottom: 10px; flex-wrap: wrap; }
 
-.h-ver { align-self: center; margin-left: auto; }
+.h-ver { align-self: center; }
 /* ---------- Horario del día ---------- */
+.horario-pag { max-width: 860px; }
 .horario-lista { padding: 6px 0; }
-.hz { display: grid; grid-template-columns: 64px 34px 1fr auto; gap: 10px; align-items: center; padding: 10px 16px; border-bottom: 1px solid var(--line); }
+.hz { display: grid; grid-template-columns: minmax(3.6em, max-content) 2em minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 10px 16px; border-bottom: 1px solid var(--line); }
 .hz:last-child { border-bottom: none; }
 .hz-hora { font-variant-numeric: tabular-nums; font-weight: 700; line-height: 1.2; }
 .hz-hora span { display: block; font-weight: 400; font-size: 12px; color: var(--muted); }
-.hz-ico { font-size: 22px; text-align: center; }
+.hz-ico { font-size: 1.45em; text-align: center; }
+.hz-txt { min-width: 0; overflow-wrap: anywhere; }
+.hz-acc .btn { white-space: nowrap; }
 .hz-etq { display: inline-block; font-size: 10.5px; font-weight: 800; letter-spacing: .06em; color: #fff; background: var(--teal); border-radius: 6px; padding: 1px 6px; margin-right: 6px; vertical-align: 2px; }
 .hz-etq.sig { background: var(--sand); color: var(--teal-dark); }
 .hz.ahora { background: #e8f3f1; box-shadow: inset 4px 0 0 var(--teal); }
@@ -256,8 +260,8 @@ table.simple tr:last-child td { border-bottom: none; }
 .hz-prog { height: 6px; background: #cfe3e0; border-radius: 99px; overflow: hidden; margin: 6px 0 3px; max-width: 320px; }
 .hz-prog span { display: block; height: 100%; background: var(--teal); }
 @media (max-width: 640px) {
-  .hz { grid-template-columns: 52px 26px 1fr; padding: 10px 12px; gap: 8px; }
-  .hz-ico { font-size: 18px; }
+  .hz { grid-template-columns: minmax(3.2em, max-content) 1.6em minmax(0, 1fr); padding: 10px 12px; gap: 8px; }
+  .hz-ico { font-size: 1.2em; }
   .hz-acc { grid-column: 3; }
   .hz-acc:empty { display: none; }
 }
@@ -375,6 +379,8 @@ dialog::backdrop { background: rgba(20, 30, 30, .45); }
   .sidebar-foot { margin: 0; flex: 1; display: flex; }
   .sidebar-foot .btn { border: none; color: #cfe1df; display: flex; align-items: center; }
   .sidebar-foot .btn::before { content: none; }
+  .nav, .sidebar-foot .btn { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sidebar-foot .wide { width: auto; }
   .view { padding: 16px 14px calc(96px + env(safe-area-inset-bottom)); }
   .view-head { margin-bottom: 14px; }
   .view-head .actions { width: 100%; }
@@ -417,3 +423,17 @@ dialog::backdrop { background: rgba(20, 30, 30, .45); }
 
 .toast { position: fixed; bottom: 22px; left: 50%; transform: translateX(-50%) translateY(20px); background: var(--ink); color: #fff; padding: 10px 18px; border-radius: 10px; font-weight: 550; opacity: 0; pointer-events: none; transition: all .2s; z-index: 50; }
 .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+/* Barra de abajo en móviles estrechos o con la letra/zoom aumentados: que quepa todo */
+@media (max-width: 640px) {
+  .sidebar > .nav, .sidebar-foot { flex: 1 1 0; min-width: 0; }
+  .sidebar-foot .btn { flex: 1 1 0; }
+}
+@media (max-width: 420px) {
+  .sidebar { padding-left: 2px; padding-right: 2px; }
+  .nav, .sidebar-foot .btn { font-size: 9px; padding: 6px 0; letter-spacing: -.02em; }
+  .nav .ico { font-size: 19px; }
+  .sidebar-foot .btn { font-size: 0; gap: 2px; }
+  .sidebar-foot .btn::before { content: '🔒'; font-size: 17px; line-height: 23px; }
+  .sidebar-foot .btn::after { content: 'Bloquear'; font-size: 9px; }
+}
