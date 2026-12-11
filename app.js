@@ -20,7 +20,7 @@ const COLORES = ['#1f6f6b', '#c9533d', '#7a5aa6', '#c88a1e', '#2f6fa3', '#4c8a3f
 
 // ======================= Estado =======================
 let D = null;                 // datos descifrados
-const S = { view: 'inicio', childId: null, tab: 'diario', filtroNinos: 'activos', busqueda: '', filtroEtiqueta: '', verHechos: false };
+const S = { view: 'inicio', childId: null, tab: 'diario', filtroNinos: 'activos', ordenNinos: 'nombre', busqueda: '', filtroEtiqueta: '', verHechos: false };
 
 // ======================= Utilidades =======================
 const $ = s => document.querySelector(s);
@@ -33,6 +33,12 @@ function fmtFecha(iso, largo) {
   if (!iso) return '';
   const d = new Date(iso + 'T12:00:00');
   return d.toLocaleDateString('es-ES', largo ? { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' } : { day: 'numeric', month: 'short', year: 'numeric' });
+}
+// Cama: número + letra (54A). Ordena 2B < 10A < 54A < 54B; los que no tienen cama, al final.
+function porCama(a, b) {
+  const p = n => { const m = /^(\d+)\s*([A-Z]*)/i.exec(n.ubicacion || ''); return m ? [Number(m[1]), m[2].toUpperCase()] : [Infinity, n.ubicacion || '']; };
+  const [na, la] = p(a), [nb, lb] = p(b);
+  return na - nb || la.localeCompare(lb) || nombreNino(a).localeCompare(nombreNino(b), 'es');
 }
 function fmtNum(iso) { if (!iso) return ''; const [a, m, d] = iso.split('-'); return `${d}/${m}/${a}`; }
 function textoDocs(n) { return n.documentos.length ? n.documentos.map(d => d.tipo + (d.nota ? ` (${d.nota})` : '')).join(', ') : 'Sin documentación'; }
@@ -286,6 +292,10 @@ function vNinos() {
       <button data-action="filtroNinos" data-f="baja" class="${S.filtroNinos === 'baja' ? 'on' : ''}">Han salido</button>
       <button data-action="filtroNinos" data-f="todos" class="${S.filtroNinos === 'todos' ? 'on' : ''}">Todos</button>
     </div>
+    <div class="seg" title="Ordenar">
+      <button data-action="ordenNinos" data-o="nombre" class="${S.ordenNinos === 'nombre' ? 'on' : ''}">A‑Z</button>
+      <button data-action="ordenNinos" data-o="cama" class="${S.ordenNinos === 'cama' ? 'on' : ''}">🛏 Por cama</button>
+    </div>
   </div>
   <div id="kids" class="kids"></div>`;
 }
@@ -296,13 +306,23 @@ function montarNinos() {
     const lista = D.ninos
       .filter(n => S.filtroNinos === 'todos' || (S.filtroNinos === 'baja' ? n.baja : !n.baja))
       .filter(n => !q || [n.nombre, n.codigo, n.pais, n.lugarNacimiento, n.ubicacion, n.idiomas].join(' ').toLowerCase().includes(q))
-      .sort((a, b) => nombreNino(a).localeCompare(nombreNino(b), 'es'));
-    $('#kids').innerHTML = lista.length ? lista.map(n => `
+      .sort(S.ordenNinos === 'cama' ? porCama : (a, b) => nombreNino(a).localeCompare(nombreNino(b), 'es'));
+    // Agrupado por litera: el número es la litera y la letra, la cama dentro de ella (54A, 54B)
+    const litera = n => (/^(\d+)/.exec(n.ubicacion || '') || [])[1] || '';
+    let ultima = null;
+    const cabecera = n => {
+      if (S.ordenNinos !== 'cama') return '';
+      const l = litera(n);
+      if (l === ultima) return '';
+      ultima = l;
+      return `<div class="grupo-litera">${l ? '🛏 Litera ' + esc(l) : 'Sin cama asignada'}</div>`;
+    };
+    $('#kids').innerHTML = lista.length ? lista.map(n => `${cabecera(n)}
       <div class="kid ${n.baja ? 'baja' : ''}" data-action="abrirNino" data-id="${n.id}">
         ${avatar(n)}
         <div class="info">
           <div class="name">${esc(nombreNino(n))}</div>
-          <div class="meta">${esc([edad(n), n.lugarNacimiento || n.pais, n.ubicacion && '📍 ' + n.ubicacion].filter(Boolean).join(' · '))}</div>
+          <div class="meta">${esc([edad(n), n.lugarNacimiento || n.pais, n.ubicacion && '🛏 ' + n.ubicacion].filter(Boolean).join(' · '))}</div>
           <div class="mood-last muted">${n.baja ? 'Salió ' + fmtFecha(n.fechaBaja) : (ultimoAnimo(n.id) || 'Sin notas')}</div>
         </div>
       </div>`).join('') : `<div class="empty" style="grid-column:1/-1">${D.ninos.length ? 'No hay resultados.' : 'Aún no hay niños. Pulsa «+ Nuevo niño» para crear la primera ficha.'}</div>`;
@@ -318,7 +338,7 @@ function vNino() {
   const tabs = [['diario', 'Diario'], ['animo', 'Ánimo'], ['objetivos', 'Objetivos'], ['ficha', 'Ficha'], ['agenda', 'Recordatorios']];
   const chips = [
     edad(n) && `<span class="chip">${esc(edad(n))}</span>`,
-    n.ubicacion && `<span class="chip teal">📍 ${esc(n.ubicacion)}</span>`,
+    n.ubicacion && `<span class="chip teal" title="Cama">🛏 ${esc(n.ubicacion)}</span>`,
     (n.lugarNacimiento || n.pais) && `<span class="chip">${esc([n.lugarNacimiento, n.pais].filter(Boolean).join(', '))}</span>`,
     n.resenado && n.resenado !== 'Sí' && `<span class="chip amber">${n.resenado === 'No' ? 'No reseñado' : 'Reseña pendiente'}</span>`,
     n.idiomas && `<span class="chip teal">🗣 ${esc(n.idiomas)}</span>`,
@@ -531,7 +551,7 @@ function tFicha(n) {
       ${fila('Fecha de entrada', n.fechaLlegada && fmtNum(n.fechaLlegada) + ` (hace ${diasEntre(n.fechaLlegada, hoy)} días)`)}
       ${fila('Documentación', textoDocs(n))}
       ${fila('Reseñado', textoResena(n) || 'Sin indicar')}
-      ${fila('Ubicación', n.ubicacion)}
+      ${fila('Ubicación (cama)', n.ubicacion)}
     </dl>
     ${n.foto ? `<div class="foto-ficha"><img src="${esc(n.foto)}" alt="Foto"><span class="muted tiny">${n.fechaFoto ? 'Foto del ' + fmtNum(n.fechaFoto) : ''}</span></div>`
       : `<button class="btn small" style="margin-top:12px" data-action="editarNino" data-id="${n.id}">📷 Añadir foto</button>`}
@@ -688,7 +708,7 @@ function formNinoHTML(n) {
   </div>
   <div class="grid2">
     <div class="field"><label>Fecha de entrada</label><input type="date" name="fechaLlegada" value="${esc(n.fechaLlegada || hoyISO())}"></div>
-    <div class="field"><label>Ubicación</label><input name="ubicacion" value="${esc(n.ubicacion)}" placeholder="Ej.: 54A"></div>
+    <div class="field"><label>Ubicación (cama)</label><input name="ubicacion" value="${esc(n.ubicacion)}" placeholder="Número y letra, ej.: 54A" style="text-transform:uppercase" autocapitalize="characters"></div>
   </div>
   <div class="grid2">
     <div class="field"><label>Reseñado</label><select name="resenado">${opt(RESENA, n.resenado)}</select></div>
@@ -778,6 +798,7 @@ function abrirFormNino(existente) {
       for (const k of ['nombre', 'codigo', 'fechaNacimiento', 'edadEstimada', 'fechaLlegada', 'pais', 'lugarNacimiento', 'ubicacion', 'resenado', 'fechaResena', 'colegio', 'idiomas', 'nivelEspanol', 'alergias', 'medicacion', 'dieta', 'salud', 'observaciones'])
         n[k] = f.elements[k].value.trim();
       if (!n.nombre && !n.codigo) { toast('Pon un nombre o un código'); return false; }
+      n.ubicacion = n.ubicacion.toUpperCase().replace(/\s+/g, '');
       const leer = sel => [...dlg.querySelectorAll(sel + ' .li')].map(li => Object.fromEntries([...li.querySelectorAll('[data-k]')].map(i => [i.dataset.k, i.value.trim()])));
       n.contactos = leer('#contactos').filter(c => c.nombre || c.telefono);
       n.documentos = leer('#documentos');
@@ -904,7 +925,7 @@ function htmlInforme(n, op) {
     <div><h2>Datos de ingreso</h2><table>
       ${fila('Nombre', n.nombre)}${n.fechaNacimiento ? fila('Fecha de nacimiento', `${fmtNum(n.fechaNacimiento)} (${edad(n)})`) : fila('Edad', edad(n))}
       ${fila('Lugar de nacimiento', [n.lugarNacimiento, n.pais].filter(Boolean).join(', '))}${fila('Fecha de entrada', fmtNum(n.fechaLlegada))}
-      ${fila('Documentación', textoDocs(n))}${fila('Reseñado', textoResena(n))}${fila('Ubicación', n.ubicacion)}
+      ${fila('Documentación', textoDocs(n))}${fila('Reseñado', textoResena(n))}${fila('Ubicación (cama)', n.ubicacion)}
       ${fila('Código', n.codigo)}${fila('Idiomas', n.idiomas)}${fila('Nivel de español', n.nivelEspanol)}${fila('Colegio / curso', n.colegio)}
     </table>
     ${n.foto ? `<div class="foto"><img src="${esc(n.foto)}">${n.fechaFoto ? `<div>Foto del ${fmtNum(n.fechaFoto)}</div>` : ''}</div>` : ''}</div>
@@ -939,6 +960,7 @@ const ACCIONES = {
   abrirNino: d => irANino(d.id, d.tab),
   tab: d => { S.tab = d.tab; S.filtroEtiqueta = ''; render(); },
   filtroNinos: d => { S.filtroNinos = d.f; render(); },
+  ordenNinos: d => { S.ordenNinos = d.o; render(); },
   rangoAnimo: d => { S.rangoAnimo = Number(d.d); montarNino(); },
   verHechos: () => { S.verHechos = !S.verHechos; render(); },
   nuevoNino: () => abrirFormNino(),
