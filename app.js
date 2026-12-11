@@ -401,6 +401,7 @@ function vNinos() {
     <div class="seg" title="Ordenar">
       <button data-action="ordenNinos" data-o="nombre" class="${S.ordenNinos === 'nombre' ? 'on' : ''}">A‑Z</button>
       <button data-action="ordenNinos" data-o="cama" class="${S.ordenNinos === 'cama' ? 'on' : ''}">🛏 Por cama</button>
+      <button data-action="ordenNinos" data-o="caras" class="${S.ordenNinos === 'caras' ? 'on' : ''}">🙂 Caras</button>
     </div>
   </div>
   <div id="kids" class="kids"></div>`;
@@ -412,7 +413,7 @@ function montarNinos() {
     const lista = D.ninos
       .filter(n => S.filtroNinos === 'todos' || (S.filtroNinos === 'baja' ? n.baja : !n.baja))
       .filter(n => !q || [n.nombre, n.codigo, n.pais, n.lugarNacimiento, n.ubicacion, n.idiomas].join(' ').toLowerCase().includes(q))
-      .sort(S.ordenNinos === 'cama' ? porCama : (a, b) => nombreNino(a).localeCompare(nombreNino(b), 'es'));
+      .sort(S.ordenNinos !== 'nombre' ? porCama : (a, b) => nombreNino(a).localeCompare(nombreNino(b), 'es'));
     const tarjeta = n => `
       <div class="kid ${n.baja ? 'baja' : ''}" data-action="abrirNino" data-id="${n.id}">
         ${avatar(n)}
@@ -424,6 +425,17 @@ function montarNinos() {
       </div>`;
     if (!lista.length) {
       $('#kids').innerHTML = `<div class="empty" style="grid-column:1/-1">${D.ninos.length ? 'No hay resultados.' : 'Aún no hay niños. Pulsa «+ Nuevo niño» para crear la primera ficha.'}</div>`;
+      return;
+    }
+    $('#kids').classList.toggle('caras', S.ordenNinos === 'caras');
+    if (S.ordenNinos === 'caras') {
+      const sinFoto = lista.filter(n => !n.foto && !n.baja);
+      $('#kids').innerHTML = (sinFoto.length ? `<div class="aviso-fotos">📷 <strong>${sinFoto.length} ${sinFoto.length === 1 ? 'niño' : 'niños'} sin foto.</strong> Toca su tarjeta para añadirla.</div>` : '')
+        + lista.map(n => `<div class="cara ${n.baja ? 'baja' : ''} ${n.foto ? '' : 'sin-foto'}" data-action="${n.foto ? 'abrirNino' : 'fotoNino'}" data-id="${n.id}">
+          ${n.foto ? `<img src="${esc(n.foto)}" alt="">` : `<div class="cara-ini">${esc(iniciales(n))}<span>📷 Añadir foto</span></div>`}
+          ${n.ubicacion ? `<span class="cara-cama">${esc(n.ubicacion)}</span>` : ''}
+          <div class="cara-nom">${esc(nombreNino(n))}</div>
+          <div class="cara-meta">${esc([edad(n), n.lugarNacimiento || n.pais].filter(Boolean).join(' · '))}</div></div>`).join('');
       return;
     }
     if (S.ordenNinos !== 'cama') { $('#kids').innerHTML = lista.map(tarjeta).join(''); return; }
@@ -1028,6 +1040,7 @@ function vRecuento() {
       <input type="date" id="rec-fecha" value="${f}" max="${hoyISO()}">
       <button class="btn" data-action="recDia" data-d="1" title="Día siguiente" ${esHoy ? 'disabled' : ''}>▶</button>
       ${esHoy ? '' : '<button class="btn" data-action="recHoy">Hoy</button>'}
+      <button class="btn ${D.ajustes.recFotos ? 'primary' : ''}" data-action="recFotos" title="Ver la foto de cada niño en su cama">📷 Fotos</button>
     </div></div>
   ${segMod}<div class="seg rec-tipos">${tabs}<button class="${S.recVista === 'tabla' ? 'on' : ''}" data-action="recVista">📋 Tabla del día</button></div>`;
   if (!lista.length) return cab + `<div class="card empty"><p>${S.recModulo !== '' && mods.length ? 'No hay niños en las camas de este módulo.' : 'No hay niños activos ese día.'}</p><button class="btn primary" data-nav="ninos">Ir a Niños</button></div>`;
@@ -1038,7 +1051,7 @@ function vRecuento() {
   return cab + `
   <div class="card rec-resumen" id="rec-resumen">${resumenRec(f, k, lista)}</div>
   ${k === 'u' ? `<div class="seg rec-turnos"><span class="muted">Turno:</span>${turnosDucha().map(x => `<button class="${x.k === S.recTurno ? 'on' : ''}" data-action="recTurno" data-t="${x.k}">${x.n}${x.ini ? `<span class="rec-cnt">${x.ini}–${x.fin}</span>` : ''}</button>`).join('')}</div>` : ''}
-  <div class="rec-grid" data-tipo="${k}">${tiles}</div>
+  <div class="rec-grid ${D.ajustes.recFotos ? 'con-fotos' : ''}" data-tipo="${k}">${tiles}</div>
   <div class="row" style="margin-top:14px;justify-content:flex-end">
     <button class="btn" data-action="recTodos">Marcar todos: ${t.ico} ${t.n.toLowerCase()}</button>
   </div>`;
@@ -1059,7 +1072,8 @@ function tileRec(n, f, k) {
     const dias = u ? diasEntre(u, f) : null;
     extra = u ? `<span class="${dias >= 2 ? 'rec-alerta' : ''}">hace ${dias} d</span>` : '<span class="rec-alerta">sin ducha</span>';
   }
-  return `<button class="rec-tile ${hora ? 'on' : ''}" data-action="recToggle" data-id="${n.id}" title="${esc(nombreNino(n))}">
+  const foto = D.ajustes.recFotos ? `<span class="rec-foto">${n.foto ? `<img src="${esc(n.foto)}" alt="">` : `<span class="rec-ini">${esc(iniciales(n))}</span>`}${hora ? '<i class="rec-ok">✓</i>' : ''}</span>` : '';
+  return `<button class="rec-tile ${hora ? 'on' : ''} ${foto ? 'con-foto' : ''}" data-action="recToggle" data-id="${n.id}" title="${esc(nombreNino(n))}">${foto}
     <b>${esc(n.ubicacion || iniciales(n))}</b><span class="rec-nom">${esc(nombreNino(n))}</span><span class="rec-hora">${extra}</span></button>`;
 }
 function tablaRecuento(f, lista) {
@@ -1409,6 +1423,7 @@ function vAyuda() {
       <li>Toca la cama de cada niño al darle la comida: se pone en verde con la hora. Si te equivocas, tócala otra vez.</li>
       <li>Arriba ves cuántos van y <strong>qué camas faltan</strong>.</li></ol>
       <ul><li>En Ducha eliges el turno (<strong>Turno 1, Turno 2 o fuera de turno</strong>; sale solo según la hora). Cada cama muestra en qué turno se duchó, y las que faltan, hace cuántos días (en rojo si son 2 o más).</li>
+      <li><strong>📷 Fotos:</strong> pulsa «📷 Fotos» arriba y cada cama mostrará la cara del niño, para reconocerlo de un vistazo. En <strong>Niños → 🙂 Caras</strong> tienes todas las fotos con su cama, y te avisa de quién no tiene foto.</li>
       <li><strong>📱 Móvil:</strong> para la recogida de móviles. Los sábados y domingos no hace falta: tienen el móvil todo el día.</li>
       <li>Si en Ajustes indicas los <strong>módulos</strong> (qué literas van en cada uno), arriba podrás elegir hacer el recuento solo de tu módulo.</li>
       <li>El <strong>horario del centro</strong> se cambia en Ajustes; con él se ve en Inicio qué toca ahora y qué viene después.</li>
@@ -1931,6 +1946,8 @@ const ACCIONES = {
   tab: d => { S.tab = d.tab; S.filtroEtiqueta = ''; render(); },
   filtroNinos: d => { S.filtroNinos = d.f; render(); },
   ordenNinos: d => { S.ordenNinos = d.o; render(); },
+  recFotos: () => { D.ajustes.recFotos = !D.ajustes.recFotos; guardar(); render(); },
+  fotoNino: d => abrirFormNino(nino(d.id)),
   pegarTeams: () => abrirPegarTeams(),
   mensajeTeams: d => abrirMensajeTeams(nino(d.id)),
   recTipo: d => { S.recTipo = d.k; S.recVista = 'camas'; S.recForzarMovil = false; render(); },

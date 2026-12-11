@@ -437,3 +437,34 @@ dialog::backdrop { background: rgba(20, 30, 30, .45); }
   .sidebar-foot .btn::before { content: '🔒'; font-size: 17px; line-height: 23px; }
   .sidebar-foot .btn::after { content: 'Bloquear'; font-size: 9px; }
 }
+
+/* ---------- Fotos en el recuento ---------- */
+.rec-grid.con-fotos { grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); }
+.rec-tile.con-foto { padding-top: 8px; }
+.rec-foto { position: relative; width: 76px; height: 76px; border-radius: 50%; overflow: hidden; flex: none; margin-bottom: 4px; background: var(--teal); display: grid; place-items: center; box-shadow: 0 0 0 3px var(--paper), 0 0 0 4px var(--line); }
+.rec-foto img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.rec-ini { color: #fff; font-weight: 700; font-size: 24px; }
+.rec-tile.on .rec-foto { box-shadow: 0 0 0 3px #e3f1ee, 0 0 0 5px var(--teal); }
+.rec-ok { position: absolute; inset: 0; display: grid; place-items: center; background: rgba(31,111,104,.55); color: #fff; font-style: normal; font-size: 34px; font-weight: 800; }
+.rec-tile.con-foto b { font-size: 17px; }
+@media (max-width: 640px) {
+  .rec-grid.con-fotos { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .rec-foto { width: 64px; height: 64px; }
+}
+
+/* ---------- Vista Caras (Niños) ---------- */
+.kids.caras { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
+.aviso-fotos { grid-column: 1 / -1; background: #fff6e8; border: 1px solid #f0d9b0; border-radius: 10px; padding: 10px 14px; font-size: 14px; }
+.cara { position: relative; background: var(--paper); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; cursor: pointer; box-shadow: var(--shadow); transition: transform .12s, border-color .12s; text-align: center; padding-bottom: 10px; }
+.cara:hover { transform: translateY(-1px); border-color: #bcd6d3; }
+.cara img, .cara-ini { width: 100%; aspect-ratio: 1; object-fit: cover; display: block; }
+.cara-ini { display: grid; place-content: center; gap: 6px; background: #e7efee; color: var(--teal); font-size: 34px; font-weight: 700; }
+.cara-ini span { font-size: 12.5px; font-weight: 600; color: var(--coral); }
+.cara.sin-foto { border-style: dashed; }
+.cara-cama { position: absolute; top: 8px; left: 8px; background: rgba(23,64,60,.85); color: #fff; font-weight: 700; font-size: 14px; border-radius: 8px; padding: 2px 8px; }
+.cara-nom { font-weight: 650; font-size: 14.5px; margin: 8px 8px 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cara-meta { color: var(--muted); font-size: 12px; margin: 2px 8px 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cara.baja { opacity: .55; }
+@media (max-width: 640px) {
+  .kids.caras { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+}
