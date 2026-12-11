@@ -662,15 +662,16 @@ function vAgenda() {
 // ======================= Pegar ficha de ingreso desde Teams =======================
 // Entiende textos tipo: «nombre: adam atlantida, fecha nacimiento: 05/09/2012, lugar de nacimiento: fes,
 // fecha de entrada: 01/12/2026, documentación: pasaporte, reseñado: si, ubicación: 54a». Varios niños = varios «nombre:».
-const sinTildes = s => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+const sinTildes = s => (s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 function claveCampo(etq) {
   const e = sinTildes(etq).replace(/[^a-z ]/g, ' ').replace(/\s+/g, ' ').trim();
-  if (/lugar( de)? nac|nacid[oa] en|ciudad|procedencia/.test(e)) return 'lugarNacimiento';
-  if (/(f|fecha|fec)( de)? ?nac|nacimiento|f nac/.test(e)) return 'fechaNacimiento';
-  if (/(f|fecha|fec)( de)? ?(entrada|ingreso|llegada)|^entrada$|^ingreso$|^llegada$/.test(e)) return 'fechaLlegada';
-  if (/document/.test(e)) return 'documentacion';
-  if (/resen/.test(e)) return 'resenado';
-  if (/ubicacion|^cama$|^litera$|habitacion/.test(e)) return 'ubicacion';
+  if (/lugar( de)? n|nacid[oa] en|ciudad|^procedencia$/.test(e)) return 'lugarNacimiento';
+  // admite erratas: «F.nscimiento», «F nac», «Fecha nacim.»…
+  if (/^(f|fecha|fec|fch|fha)( de)? ?n[a-z]*$|nacimiento|nascimiento|nscimiento/.test(e)) return 'fechaNacimiento';
+  if (/^(f|fecha|fec|fch|fha)( de)? ?(e|entr|entrada|ingreso|llegada)[a-z]*$|^entrada$|^ingreso$|^llegada$/.test(e)) return 'fechaLlegada';
+  if (/^doc/.test(e)) return 'documentacion';
+  if (/^rese/.test(e)) return 'resenado';
+  if (/^ubic|^cama$|^litera$|^habitacion$/.test(e)) return 'ubicacion';
   if (/nacionalidad|^pais$/.test(e)) return 'pais';
   if (/^(nombre|nombre y apellidos|nombre completo|menor)$/.test(e)) return 'nombre';
   return null;
@@ -679,17 +680,49 @@ function fechaDeTexto(s) {
   const m = /(\d{1,2})\s*[\/\-.]\s*(\d{1,2})\s*[\/\-.]\s*(\d{2,4})/.exec(s || '');
   if (!m) return '';
   let [, d, mes, a] = m; if (a.length === 2) a = (Number(a) > 40 ? '19' : '20') + a;
-  if (Number(mes) > 12 || Number(d) > 31) return '';
+  if (Number(mes) > 12 || Number(d) > 31 || !Number(mes) || !Number(d)) return '';
   return `${a}-${mes.padStart(2, '0')}-${d.padStart(2, '0')}`;
 }
 const capitalizar = s => s.toLowerCase().replace(/(^|[\s\-'])\p{L}/gu, c => c.toUpperCase());
+// Erratas habituales de lugares → nombre correcto
+const ALIAS_LUGAR = { fes: 'Fez', fest: 'Fez', fez: 'Fez', fess: 'Fez', tanger: 'Tánger', tanja: 'Tánger', tetuan: 'Tetuán', tetouan: 'Tetuán',
+  castillejos: 'Castillejos (Fnideq)', fnideq: 'Castillejos (Fnideq)', fnidek: 'Castillejos (Fnideq)', rincon: "Rincón (M'diq)", mdiq: "Rincón (M'diq)",
+  alhucemas: 'Alhucemas', hoceima: 'Alhucemas', alhoceima: 'Alhucemas', kenitra: 'Kenitra', oujda: 'Uchda', meknes: 'Mequinez', chefchaouen: 'Chauen', xauen: 'Chauen',
+  larache: 'Larache', nador: 'Nador', casablanca: 'Casablanca', casa: 'Casablanca', rabat: 'Rabat', sale: 'Salé', marrakech: 'Marrakech', agadir: 'Agadir', taza: 'Taza' };
+function distancia(a, b) {
+  const d = Array.from({ length: a.length + 1 }, (_, i) => [i]);
+  for (let j = 1; j <= b.length; j++) d[0][j] = j;
+  for (let i = 1; i <= a.length; i++) for (let j = 1; j <= b.length; j++)
+    d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+  return d[a.length][b.length];
+}
+function lugarConocido(txt) {
+  const k = sinTildes(txt).replace(/[^a-z]/g, '');
+  if (!k) return null;
+  if (ALIAS_LUGAR[k]) return ALIAS_LUGAR[k];
+  const exacto = LUGARES.find(l => sinTildes(l).replace(/[^a-z]/g, '').startsWith(k));
+  if (exacto && k.length >= 3) return exacto;
+  if (k.length >= 4) { const cerca = LUGARES.find(l => distancia(sinTildes(l.split(' ')[0]).replace(/[^a-z]/g, ''), k) <= 1); if (cerca) return cerca; }
+  return null;
+}
+// Fecha del encabezado de Teams/WhatsApp: «[11/12, 21:20] Nombre:» o «11/12/2026 21:20»
+function fechaMensaje(trozo) {
+  const ms = [...trozo.matchAll(/\[?(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?,?\s+\d{1,2}:\d{2}\]?/g)];
+  const m = ms[ms.length - 1]; if (!m) return '';
+  const hoy = new Date();
+  let a = m[3] ? (m[3].length === 2 ? '20' + m[3] : m[3]) : String(hoy.getFullYear());
+  let iso = `${a}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`;
+  if (!m[3] && iso > hoyISO()) iso = `${Number(a) - 1}${iso.slice(4)}`;
+  return Number(m[2]) <= 12 && Number(m[1]) <= 31 ? iso : '';
+}
 function leerTeams(texto) {
-  const re = /([A-Za-zÁÉÍÓÚÜáéíóúüÑñ.][A-Za-zÁÉÍÓÚÜáéíóúüÑñ. ]{1,30}?)\s*[:=]\s*/g;
-  const marcas = [];
-  let m;
+  texto = (texto || '').replace(/ /g, ' ');
+  const re = /([A-Za-zÁÉÍÓÚÜáéíóúüÑñ.][A-Za-zÁÉÍÓÚÜáéíóúüÑñ. ]{1,30}?)[ \t]*[:=][ \t]*/g;
   // Si no hay coma entre campos («nombre: adam atlantida fecha nacimiento: …») la etiqueta capturada
   // arrastra palabras del valor anterior: se quitan las del principio que no son de etiqueta.
-  const VOCAB = new Set('nombre y apellidos completo fecha f fec de del nacimiento nac lugar entrada ingreso llegada documentacion documentos documento resenado resenada resena ubicacion cama litera habitacion pais nacionalidad menor ciudad procedencia nacido nacida en'.split(' '));
+  const VOCAB = new Set('nombre y apellidos completo fecha f fec fch de del nacimiento nac lugar entrada ingreso llegada documentacion documentos documento resenado resenada resena ubicacion cama litera habitacion pais nacionalidad menor ciudad procedencia nacido nacida en'.split(' '));
+  const marcas = [];
+  let m;
   while ((m = re.exec(texto))) {
     const palabras = m[1].trim().split(/\s+/);
     let i = 0;
@@ -697,26 +730,32 @@ function leerTeams(texto) {
     const etq = palabras.slice(i).join(' '), k = claveCampo(etq);
     if (k) marcas.push({ k, desde: m.index + m[0].length, inicio: m.index + m[0].indexOf(palabras[i]) });
   }
-  const fichas = [];
-  let actual = null;
+  const crudas = [];
+  let actual = null, finAnterior = 0;
   marcas.forEach((mk, i) => {
     const fin = i + 1 < marcas.length ? marcas[i + 1].inicio : texto.length;
     const valor = texto.slice(mk.desde, fin).split(/\r?\n/)[0].replace(/[\s,;·|]+$/, '').trim();
-    if (mk.k === 'nombre' || !actual) { actual = {}; fichas.push(actual); }
+    if (mk.k === 'nombre' || !actual) {
+      const antes = texto.slice(finAnterior, mk.inicio);
+      actual = { _fechaMsg: fechaMensaje(antes), _procede: (/procedente de\s+([^\n\r]+)/i.exec(antes)?.[1] || '').replace(/[\s.,]+$/, '').trim() };
+      crudas.push(actual);
+    }
     if (valor && !(mk.k in actual)) actual[mk.k] = valor;
+    finAnterior = fin;
   });
-  return fichas.filter(f => f.nombre || f.fechaNacimiento || f.ubicacion).map(f => {
+  const fichas = crudas.filter(f => f.nombre || f.fechaNacimiento || f.ubicacion).map(f => {
     const n = { id: uid(), contactos: [], documentos: [], objetivos: [] };
     if (f.nombre) n.nombre = capitalizar(f.nombre);
     if (f.fechaNacimiento) n.fechaNacimiento = fechaDeTexto(f.fechaNacimiento);
-    if (f.fechaLlegada) n.fechaLlegada = fechaDeTexto(f.fechaLlegada);
+    n.fechaLlegada = fechaDeTexto(f.fechaLlegada) || f._fechaMsg || '';
     if (f.lugarNacimiento) {
       const [lugar, pais] = f.lugarNacimiento.split(/\s*[,(]\s*/);
-      n.lugarNacimiento = capitalizar(lugar);
+      const conocido = lugarConocido(lugar);
+      n.lugarNacimiento = conocido || capitalizar(lugar);
       if (pais) n.pais = capitalizar(pais.replace(/\)$/, ''));
+      else if (conocido) n.pais = 'Marruecos';
     }
     if (f.pais) n.pais = capitalizar(f.pais);
-    if (!n.pais && n.lugarNacimiento && LUGARES.some(l => sinTildes(l).startsWith(sinTildes(n.lugarNacimiento)))) n.pais = 'Marruecos';
     if (f.ubicacion) n.ubicacion = f.ubicacion.toUpperCase().replace(/\s+/g, '');
     if (f.resenado) {
       const r = sinTildes(f.resenado);
@@ -732,38 +771,73 @@ function leerTeams(texto) {
         return { tipo, nota: tipo === 'Otro' ? p : '', caducidad: '' };
       });
     }
+    if (f._procede) { n.procedencia = f._procede; n.observaciones = `Ingreso procedente de ${f._procede}.`; }
     return n;
   });
+  // Lista de abandonos del parte: «1. Nombre Apellido desde 11/12/2026 a las 15:15»
+  const abandonos = [];
+  const bloque = /abandonos?\s*:?[^\n]*\n([\s\S]*)/i.exec(texto);
+  if (bloque) for (const l of bloque[1].split(/\r?\n/)) {
+    const a = /^\s*\d+\s*[.)-]\s*(.+?)\s+(?:desde|el|-)\s+(\d{1,2}\s*\/\s*\d{1,2}\s*\/\s*\d{2,4})(?:\s+a\s+las\s+(\d{1,2}[:.]\d{2}))?/i.exec(l);
+    if (a) abandonos.push({ nombre: a[1].trim(), fecha: fechaDeTexto(a[2]), hora: (a[3] || '').replace('.', ':') });
+    else if (/^\s*\[\d/.test(l)) break; // empieza otro mensaje
+  }
+  return { fichas, abandonos };
+}
+// Busca un niño del cuaderno por nombre (sin tildes, mayúsculas ni orden de palabras)
+function buscarPorNombre(nombre) {
+  const p = sinTildes(nombre).split(/\s+/).filter(Boolean);
+  if (!p.length) return null;
+  const c = D.ninos.filter(x => { const q = sinTildes(x.nombre).split(/\s+/); return p.every(w => q.includes(w)) && q.length === p.length; });
+  return c.length === 1 ? c[0] : null;
 }
 function abrirPegarTeams() {
-  let fichas = [];
-  const existe = n => n.nombre && D.ninos.some(x => sinTildes(x.nombre || '') === sinTildes(n.nombre));
+  let res = { fichas: [], abandonos: [] };
+  const existe = n => n.nombre && !!buscarPorNombre(n.nombre);
   const pintar = dlg => {
     const v = dlg.querySelector('#teams-vista');
-    if (!fichas.length) { v.innerHTML = '<p class="muted">Cuando pegues el texto, aquí verás lo que la app ha entendido.</p>'; return; }
-    v.innerHTML = fichas.map(n => `<div class="card" style="padding:12px 14px;margin-top:10px">
+    if (!res.fichas.length && !res.abandonos.length) { v.innerHTML = '<p class="muted">Cuando pegues el texto, aquí verás lo que la app ha entendido.</p>'; return; }
+    const fichas = res.fichas.map(n => `<div class="card" style="padding:12px 14px;margin-top:10px">
       <strong>${esc(n.nombre || '(sin nombre)')}</strong> ${existe(n) ? '<span class="chip amber">Ya existe: no se creará</span>' : '<span class="chip teal">Nueva ficha</span>'}
       <dl style="margin-top:8px">${[['Fecha de nacimiento', fmtNum(n.fechaNacimiento)], ['Lugar de nacimiento', [n.lugarNacimiento, n.pais].filter(Boolean).join(', ')],
-        ['Fecha de entrada', fmtNum(n.fechaLlegada)], ['Documentación', textoDocs(n)], ['Reseñado', textoResena(n)], ['Ubicación (cama)', textoCama(n.ubicacion)]]
+        ['Fecha de entrada', fmtNum(n.fechaLlegada)], ['Documentación', textoDocs(n)], ['Reseñado', textoResena(n)], ['Ubicación (cama)', textoCama(n.ubicacion)],
+        ...(n.procedencia ? [['Procede de', n.procedencia]] : [])]
         .map(([k, x]) => `<dt>${k}</dt><dd>${x ? esc(x) : '<span class="muted">—</span>'}</dd>`).join('')}</dl></div>`).join('');
+    const ab = res.abandonos.length ? `<div class="section-label" style="margin-top:16px">Abandonos en el mensaje</div>` + res.abandonos.map((a, i) => {
+      const n = buscarPorNombre(a.nombre);
+      const cuando = `${fmtNum(a.fecha)}${a.hora ? ' a las ' + a.hora : ''}`;
+      if (!n) return `<p class="muted tiny" style="margin:6px 0">${esc(a.nombre)} (${esc(cuando)}) — no está en tu cuaderno.</p>`;
+      if (n.baja) return `<p class="muted tiny" style="margin:6px 0">${esc(n.nombre)} — ya tiene registrada la salida.</p>`;
+      return `<label class="check"><input type="checkbox" data-ab="${i}" checked> Registrar la salida de <strong>${esc(n.nombre)}</strong>: abandono el ${esc(cuando)}</label>`;
+    }).join('') : '';
+    v.innerHTML = fichas + ab;
   };
   modal({
-    titulo: '📋 Pegar desde Teams', ok: 'Crear fichas',
-    cuerpo: `<p class="muted" style="margin-top:0">En Teams, copia el mensaje con los datos de ingreso y pégalo aquí. Revisa lo que ha entendido antes de crear. Después podrás corregir cualquier dato en «Editar ficha».</p>
-      <textarea id="teams-texto" style="min-height:120px" placeholder="nombre: adam atlantida, fecha nacimiento: 05/09/2012, lugar de nacimiento: fez, fecha de entrada: 01/12/2026, documentación: sin documentación, reseñado: pendiente, ubicación: 54a"></textarea>
+    titulo: '📋 Pegar desde Teams', ok: 'Aplicar',
+    cuerpo: `<p class="muted" style="margin-top:0">En Teams, copia los mensajes (de ingreso o el parte con los abandonos) y pégalos aquí. Revisa lo que ha entendido antes de aplicar. Después podrás corregir cualquier dato en «Editar ficha».</p>
+      <textarea id="teams-texto" style="min-height:120px" placeholder="Nuevo ingreso procedente de …&#10;Nombre: Adam Atlantida&#10;F.nacimiento: 5/09/2012&#10;Lugar nacimiento: Fez&#10;F.entrada:&#10;Documentación:&#10;Reseñado:&#10;Ubicación: 54A"></textarea>
       <div id="teams-vista"></div>`,
     alAbrir: dlg => {
       const ta = dlg.querySelector('#teams-texto');
-      ta.addEventListener('input', () => { fichas = leerTeams(ta.value); pintar(dlg); });
+      ta.addEventListener('input', () => { res = leerTeams(ta.value); pintar(dlg); });
       pintar(dlg);
     },
-    alAceptar: () => {
-      const nuevas = fichas.filter(n => !existe(n));
-      if (!nuevas.length) { toast(fichas.length ? 'Esos niños ya existen' : 'No se ha encontrado ningún dato. Revisa el texto pegado.'); return false; }
-      for (const n of nuevas) { n.fechaLlegada ||= hoyISO(); D.ninos.push(n); }
+    alAceptar: dlg => {
+      const nuevas = res.fichas.filter(n => !existe(n));
+      const salidas = [...dlg.querySelectorAll('[data-ab]:checked')].map(c => res.abandonos[c.dataset.ab]);
+      if (!nuevas.length && !salidas.length) { toast(res.fichas.length ? 'Esos niños ya existen' : 'No se ha encontrado ningún dato. Revisa el texto pegado.'); return false; }
+      for (const n of nuevas) { n.fechaLlegada ||= hoyISO(); delete n.procedencia; D.ninos.push(n); }
+      for (const a of salidas) {
+        const n = buscarPorNombre(a.nombre); if (!n || n.baja) continue;
+        n.baja = true; n.fechaBaja = a.fecha || hoyISO(); n.motivoBaja = `Abandono${a.hora ? ' (' + a.hora + ')' : ''}`;
+        n.observaciones = ((n.observaciones || '') + `\n\nSalida (${fmtFecha(n.fechaBaja)}): ${n.motivoBaja}`).trim();
+      }
       guardar();
-      toast(nuevas.length === 1 ? 'Ficha creada' : `${nuevas.length} fichas creadas`);
-      if (nuevas.length === 1) irANino(nuevas[0].id, 'ficha'); else { S.view = 'ninos'; render(); }
+      const partes = [];
+      if (nuevas.length) partes.push(nuevas.length === 1 ? '1 ficha creada' : `${nuevas.length} fichas creadas`);
+      if (salidas.length) partes.push(salidas.length === 1 ? '1 salida registrada' : `${salidas.length} salidas registradas`);
+      toast(partes.join(' · '));
+      if (nuevas.length === 1 && !salidas.length) irANino(nuevas[0].id, 'ficha'); else { S.view = 'ninos'; render(); }
     },
   });
 }
@@ -849,7 +923,8 @@ function vAyuda() {
       <li>En la app: <strong>Niños → «📋 Pegar desde Teams»</strong> y pega.</li>
       <li>Revisa lo que ha entendido y pulsa <strong>Crear</strong>. Si hay varios niños en el texto, crea una ficha para cada uno.</li>
       <li>La foto: guárdala desde Teams y añádela en «Editar ficha» → «Elegir de la galería».</li></ol>
-      <p class="muted">Entiende textos como: «nombre: Adam Atlantida, fecha nacimiento: 05/09/2012, lugar de nacimiento: Fez, ubicación: 54A».</p>`)}
+      <p>Entiende el formato de los mensajes de ingreso (Nombre, F. nacimiento, Lugar nacimiento, F. entrada, Documentación, Reseñado, Ubicación), aunque tengan erratas. Si la fecha de entrada está vacía, usa la fecha del mensaje. «Procedente de…» se guarda en observaciones.</p>
+      <p>Si pegas también el <strong>parte con los ABANDONOS</strong>, la app busca a esos niños en tu cuaderno y te ofrece registrarles la salida.</p>`)}
   ${s('📄 Informes', `<p>En la ficha, <strong>«📄 Informe PDF»</strong>: elige las fechas y qué incluir. Puedes añadir una valoración final. ${window.api.esWeb ? 'En el móvil se abre el informe y eliges <strong>«Guardar como PDF»</strong>.' : 'Se guarda donde elijas y se abre solo.'}</p>`)}
   ${s('🔒 Seguridad, huella y copias', `<ul>
       <li>Todo se guarda <strong>cifrado y solo en este dispositivo</strong>. No se envía nada a internet.</li>
