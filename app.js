@@ -40,6 +40,13 @@ function porCama(a, b) {
   const [na, la] = p(a), [nb, lb] = p(b);
   return na - nb || la.localeCompare(lb) || nombreNino(a).localeCompare(nombreNino(b), 'es');
 }
+// Litera: número + letra; A = cama de arriba, B = cama de abajo
+function cama(u) { const m = /^(\d+)([A-Z]*)$/i.exec(u || ''); return m ? { num: m[1], letra: m[2].toUpperCase() } : null; }
+function textoCama(u) {
+  const c = cama(u);
+  if (!c) return u || '';
+  return u + (c.letra === 'A' ? ' · arriba' : c.letra === 'B' ? ' · abajo' : '');
+}
 function fmtNum(iso) { if (!iso) return ''; const [a, m, d] = iso.split('-'); return `${d}/${m}/${a}`; }
 function textoDocs(n) { return n.documentos.length ? n.documentos.map(d => d.tipo + (d.nota ? ` (${d.nota})` : '')).join(', ') : 'Sin documentación'; }
 function textoResena(n) { return n.resenado ? n.resenado + (n.resenado === 'Sí' && n.fechaResena ? ` (${fmtNum(n.fechaResena)})` : '') : ''; }
@@ -307,25 +314,36 @@ function montarNinos() {
       .filter(n => S.filtroNinos === 'todos' || (S.filtroNinos === 'baja' ? n.baja : !n.baja))
       .filter(n => !q || [n.nombre, n.codigo, n.pais, n.lugarNacimiento, n.ubicacion, n.idiomas].join(' ').toLowerCase().includes(q))
       .sort(S.ordenNinos === 'cama' ? porCama : (a, b) => nombreNino(a).localeCompare(nombreNino(b), 'es'));
-    // Agrupado por litera: el número es la litera y la letra, la cama dentro de ella (54A, 54B)
-    const litera = n => (/^(\d+)/.exec(n.ubicacion || '') || [])[1] || '';
-    let ultima = null;
-    const cabecera = n => {
-      if (S.ordenNinos !== 'cama') return '';
-      const l = litera(n);
-      if (l === ultima) return '';
-      ultima = l;
-      return `<div class="grupo-litera">${l ? '🛏 Litera ' + esc(l) : 'Sin cama asignada'}</div>`;
-    };
-    $('#kids').innerHTML = lista.length ? lista.map(n => `${cabecera(n)}
+    const tarjeta = n => `
       <div class="kid ${n.baja ? 'baja' : ''}" data-action="abrirNino" data-id="${n.id}">
         ${avatar(n)}
         <div class="info">
           <div class="name">${esc(nombreNino(n))}</div>
-          <div class="meta">${esc([edad(n), n.lugarNacimiento || n.pais, n.ubicacion && '🛏 ' + n.ubicacion].filter(Boolean).join(' · '))}</div>
+          <div class="meta">${esc([edad(n), n.lugarNacimiento || n.pais, n.ubicacion && '🛏 ' + textoCama(n.ubicacion)].filter(Boolean).join(' · '))}</div>
           <div class="mood-last muted">${n.baja ? 'Salió ' + fmtFecha(n.fechaBaja) : (ultimoAnimo(n.id) || 'Sin notas')}</div>
         </div>
-      </div>`).join('') : `<div class="empty" style="grid-column:1/-1">${D.ninos.length ? 'No hay resultados.' : 'Aún no hay niños. Pulsa «+ Nuevo niño» para crear la primera ficha.'}</div>`;
+      </div>`;
+    if (!lista.length) {
+      $('#kids').innerHTML = `<div class="empty" style="grid-column:1/-1">${D.ninos.length ? 'No hay resultados.' : 'Aún no hay niños. Pulsa «+ Nuevo niño» para crear la primera ficha.'}</div>`;
+      return;
+    }
+    if (S.ordenNinos !== 'cama') { $('#kids').innerHTML = lista.map(tarjeta).join(''); return; }
+    // Por literas: cada número tiene la cama A (arriba) y la B (abajo).
+    // Si solo una está ocupada por un niño activo, se muestra la otra como libre.
+    const grupos = new Map();
+    for (const n of lista) { const c = cama(n.ubicacion), k = c ? c.num : ''; (grupos.get(k) || grupos.set(k, []).get(k)).push(n); }
+    let html = '';
+    for (const [num, ninos] of grupos) {
+      html += `<div class="grupo-litera">${num ? '🛏 Litera ' + esc(num) : 'Sin cama asignada'}</div>`;
+      if (!num) { html += ninos.map(tarjeta).join(''); continue; }
+      for (const letra of ['A', 'B']) {
+        const aqui = ninos.filter(n => cama(n.ubicacion).letra === letra);
+        if (aqui.length) html += aqui.map(tarjeta).join('');
+        else if (S.filtroNinos === 'activos' && !S.busqueda) html += `<div class="kid libre"><div class="avatar" style="background:var(--sand);color:var(--muted)">${letra}</div><div class="info"><div class="name">${num}${letra} · ${letra === 'A' ? 'arriba' : 'abajo'}</div><div class="meta">Cama libre</div></div></div>`;
+      }
+      html += ninos.filter(n => !['A', 'B'].includes(cama(n.ubicacion).letra)).map(tarjeta).join('');
+    }
+    $('#kids').innerHTML = html;
   };
   $('#buscar').addEventListener('input', e => { S.busqueda = e.target.value; pintar(); });
   pintar();
@@ -338,7 +356,7 @@ function vNino() {
   const tabs = [['diario', 'Diario'], ['animo', 'Ánimo'], ['objetivos', 'Objetivos'], ['ficha', 'Ficha'], ['agenda', 'Recordatorios']];
   const chips = [
     edad(n) && `<span class="chip">${esc(edad(n))}</span>`,
-    n.ubicacion && `<span class="chip teal" title="Cama">🛏 ${esc(n.ubicacion)}</span>`,
+    n.ubicacion && `<span class="chip teal" title="Cama">🛏 ${esc(textoCama(n.ubicacion))}</span>`,
     (n.lugarNacimiento || n.pais) && `<span class="chip">${esc([n.lugarNacimiento, n.pais].filter(Boolean).join(', '))}</span>`,
     n.resenado && n.resenado !== 'Sí' && `<span class="chip amber">${n.resenado === 'No' ? 'No reseñado' : 'Reseña pendiente'}</span>`,
     n.idiomas && `<span class="chip teal">🗣 ${esc(n.idiomas)}</span>`,
@@ -551,7 +569,7 @@ function tFicha(n) {
       ${fila('Fecha de entrada', n.fechaLlegada && fmtNum(n.fechaLlegada) + ` (hace ${diasEntre(n.fechaLlegada, hoy)} días)`)}
       ${fila('Documentación', textoDocs(n))}
       ${fila('Reseñado', textoResena(n) || 'Sin indicar')}
-      ${fila('Ubicación (cama)', n.ubicacion)}
+      ${fila('Ubicación (cama)', textoCama(n.ubicacion))}
     </dl>
     ${n.foto ? `<div class="foto-ficha"><img src="${esc(n.foto)}" alt="Foto"><span class="muted tiny">${n.fechaFoto ? 'Foto del ' + fmtNum(n.fechaFoto) : ''}</span></div>`
       : `<button class="btn small" style="margin-top:12px" data-action="editarNino" data-id="${n.id}">📷 Añadir foto</button>`}
@@ -708,7 +726,7 @@ function formNinoHTML(n) {
   </div>
   <div class="grid2">
     <div class="field"><label>Fecha de entrada</label><input type="date" name="fechaLlegada" value="${esc(n.fechaLlegada || hoyISO())}"></div>
-    <div class="field"><label>Ubicación (cama)</label><input name="ubicacion" value="${esc(n.ubicacion)}" placeholder="Número y letra, ej.: 54A" style="text-transform:uppercase" autocapitalize="characters"></div>
+    <div class="field"><label>Ubicación (cama)</label><input name="ubicacion" value="${esc(n.ubicacion)}" placeholder="Ej.: 54A (A = arriba, B = abajo)" style="text-transform:uppercase" autocapitalize="characters"></div>
   </div>
   <div class="grid2">
     <div class="field"><label>Reseñado</label><select name="resenado">${opt(RESENA, n.resenado)}</select></div>
@@ -779,6 +797,7 @@ function redimensionarFoto(file) {
 
 function abrirFormNino(existente) {
   const n = existente ? structuredClone(existente) : { id: uid(), contactos: [], documentos: [], objetivos: [] };
+  let avisoCama = null;
   modal({
     titulo: existente ? 'Editar ficha' : 'Nuevo niño',
     cuerpo: formNinoHTML(n),
@@ -799,6 +818,13 @@ function abrirFormNino(existente) {
         n[k] = f.elements[k].value.trim();
       if (!n.nombre && !n.codigo) { toast('Pon un nombre o un código'); return false; }
       n.ubicacion = n.ubicacion.toUpperCase().replace(/\s+/g, '');
+      const ocupa = n.ubicacion && D.ninos.find(x => x.id !== n.id && !x.baja && x.ubicacion === n.ubicacion);
+      if (ocupa && avisoCama !== n.ubicacion) {
+        avisoCama = n.ubicacion;
+        toast(`La cama ${n.ubicacion} ya la tiene ${nombreNino(ocupa)} — pulsa «Guardar» otra vez si es correcto`);
+        dlg.querySelector('[name=ubicacion]').focus();
+        return false;
+      }
       const leer = sel => [...dlg.querySelectorAll(sel + ' .li')].map(li => Object.fromEntries([...li.querySelectorAll('[data-k]')].map(i => [i.dataset.k, i.value.trim()])));
       n.contactos = leer('#contactos').filter(c => c.nombre || c.telefono);
       n.documentos = leer('#documentos');
@@ -925,7 +951,7 @@ function htmlInforme(n, op) {
     <div><h2>Datos de ingreso</h2><table>
       ${fila('Nombre', n.nombre)}${n.fechaNacimiento ? fila('Fecha de nacimiento', `${fmtNum(n.fechaNacimiento)} (${edad(n)})`) : fila('Edad', edad(n))}
       ${fila('Lugar de nacimiento', [n.lugarNacimiento, n.pais].filter(Boolean).join(', '))}${fila('Fecha de entrada', fmtNum(n.fechaLlegada))}
-      ${fila('Documentación', textoDocs(n))}${fila('Reseñado', textoResena(n))}${fila('Ubicación (cama)', n.ubicacion)}
+      ${fila('Documentación', textoDocs(n))}${fila('Reseñado', textoResena(n))}${fila('Ubicación (cama)', textoCama(n.ubicacion))}
       ${fila('Código', n.codigo)}${fila('Idiomas', n.idiomas)}${fila('Nivel de español', n.nivelEspanol)}${fila('Colegio / curso', n.colegio)}
     </table>
     ${n.foto ? `<div class="foto"><img src="${esc(n.foto)}">${n.fechaFoto ? `<div>Foto del ${fmtNum(n.fechaFoto)}</div>` : ''}</div>` : ''}</div>
