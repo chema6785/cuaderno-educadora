@@ -50,6 +50,44 @@ function textoCama(u) {
 function fmtNum(iso) { if (!iso) return ''; const [a, m, d] = iso.split('-'); return `${d}/${m}/${a}`; }
 function textoDocs(n) { return n.documentos.length ? n.documentos.map(d => d.tipo + (d.nota ? ` (${d.nota})` : '')).join(', ') : 'Sin documentación'; }
 function textoResena(n) { return n.resenado ? n.resenado + (n.resenado === 'Sí' && n.fechaResena ? ` (${fmtNum(n.fechaResena)})` : '') : ''; }
+// Camas del centro: literas 1..N (cada una A y B) menos las que están fuera de uso (Ajustes)
+function camasCentro() {
+  const N = Math.min(Number(D?.ajustes?.literas) || 0, 500);
+  if (!N) return null;
+  const fuera = new Set(String(D.ajustes.camasFuera || '').toUpperCase().split(/[\s,;]+/).filter(Boolean));
+  const todas = [];
+  for (let i = 1; i <= N; i++) for (const l of ['A', 'B']) if (!fuera.has(i + l)) todas.push(i + l);
+  const ocup = new Map();
+  for (const n of D.ninos) if (!n.baja && n.ubicacion && !ocup.has(n.ubicacion.toUpperCase())) ocup.set(n.ubicacion.toUpperCase(), n);
+  const libres = todas.filter(c => !ocup.has(c));
+  return {
+    total: todas.length, todas, ocup, libres, fuera, ocupadas: todas.length - libres.length,
+    fueraDeRango: D.ninos.filter(n => !n.baja && n.ubicacion && !todas.includes(n.ubicacion.toUpperCase())),
+    sinCama: D.ninos.filter(n => !n.baja && !n.ubicacion),
+  };
+}
+function abrirMapaCamas() {
+  const cc = camasCentro();
+  if (!cc) { S.view = 'ajustes'; render(); return toast('Primero indica en Ajustes cuántas literas tiene el centro'); }
+  const N = Number(D.ajustes.literas);
+  let html = '';
+  for (let i = 1; i <= N; i++) for (const l of ['A', 'B']) {
+    const c = i + l, n = cc.ocup.get(c);
+    if (cc.fuera.has(c)) html += `<div class="rec-tile cama-fuera" title="Fuera de uso"><b>${c}</b><span class="rec-nom">fuera de uso</span></div>`;
+    else if (n) html += `<button type="button" class="rec-tile on" data-action="camaANino" data-id="${n.id}" title="${esc(nombreNino(n))}"><b>${c}</b><span class="rec-nom">${esc(nombreNino(n))}</span></button>`;
+    else html += `<button type="button" class="rec-tile cama-libre" data-action="nuevoEnCama" data-cama="${c}" title="Crear un niño en esta cama"><b>${c}</b><span class="rec-nom">libre · +</span></button>`;
+  }
+  const extra = [
+    cc.sinCama.length ? `<strong>${cc.sinCama.length}</strong> sin cama asignada: ${cc.sinCama.map(n => esc(nombreNino(n))).join(', ')}` : '',
+    cc.fueraDeRango.length ? `<strong>${cc.fueraDeRango.length}</strong> con una cama que no está en la lista: ${cc.fueraDeRango.map(n => `${esc(nombreNino(n))} (${esc(n.ubicacion)})`).join(', ')}` : '',
+  ].filter(Boolean).map(x => `<p class="tiny" style="margin:8px 0 0;color:var(--coral)">⚠ ${x}</p>`).join('');
+  modal({
+    titulo: '🛏 Mapa de camas', ok: 'Cerrar',
+    cuerpo: `<div class="rec-num" style="margin-bottom:6px"><b>${cc.libres.length}</b> libres <span>· ${cc.ocupadas} ocupadas · ${cc.total} camas</span></div>
+      <p class="muted tiny" style="margin:0 0 12px">Toca una cama libre para dar de alta a un niño en ella, o una ocupada para abrir su ficha.</p>
+      <div class="rec-grid mapa-camas">${html}</div>${extra}`,
+  });
+}
 function diasEntre(a, b) { return Math.round((new Date(b + 'T12:00:00') - new Date(a + 'T12:00:00')) / 86400000); }
 function edad(n) {
   if (n.fechaNacimiento) {
@@ -280,6 +318,7 @@ function vInicio() {
   </div>` : ''}
   <div class="stats">
     <div class="stat"><b>${activos.length}</b><span>niños activos</span></div>
+    ${(cc => cc ? `<div class="stat clic" data-action="mapaCamas" title="Ver mapa de camas"><b>${cc.libres.length}</b><span>camas libres de ${cc.total}</span></div>` : '')(camasCentro())}
     <div class="stat ${atrasados.length ? 'alert' : ''}"><b>${proximos.length}</b><span>citas y tareas de la agenda (7 días)${atrasados.length ? ` · ${atrasados.length} sin hacer de días pasados` : ''}</span></div>
     <div class="stat ${docs.length ? 'alert' : ''}"><b>${docs.length}</b><span>documentos por caducar</span></div>
     <div class="stat ${incSemana ? 'alert' : ''}"><b>${incSemana}</b><span>incidencias (7 días)</span></div>
@@ -321,6 +360,10 @@ function vNinos() {
     <h1>Niños</h1>
     <div class="actions"><button class="btn" data-action="pegarTeams">📋 Pegar desde Teams</button><button class="btn primary" data-action="nuevoNino">+ Nuevo niño</button></div>
   </div>
+  ${(cc => cc ? `<div class="camas-barra">
+    <div class="camas-txt">🛏 <strong>${cc.libres.length} camas libres</strong> · ${cc.ocupadas} ocupadas de ${cc.total}${cc.sinCama.length ? ` · <span style="color:var(--coral)">${cc.sinCama.length} sin cama</span>` : ''}</div>
+    <div class="camas-prog"><span style="width:${cc.total ? Math.round(cc.ocupadas / cc.total * 100) : 0}%"></span></div>
+    <button class="btn small" data-action="mapaCamas">Ver mapa</button></div>` : '')(camasCentro())}
   <div class="toolbar">
     <input id="buscar" type="search" placeholder="Buscar por nombre, código o país…" value="${esc(S.busqueda)}">
     <div class="seg">
@@ -360,15 +403,21 @@ function montarNinos() {
     // Por literas: cada número tiene la cama A (arriba) y la B (abajo).
     // Si solo una está ocupada por un niño activo, se muestra la otra como libre.
     const grupos = new Map();
-    for (const n of lista) { const c = cama(n.ubicacion), k = c ? c.num : ''; (grupos.get(k) || grupos.set(k, []).get(k)).push(n); }
+    for (const n of lista) { const c = cama(n.ubicacion), k = c ? String(c.num) : ''; (grupos.get(k) || grupos.set(k, []).get(k)).push(n); }
+    // Con el número de literas configurado, salen también las literas vacías
+    const cc = camasCentro(), mostrarLibres = S.filtroNinos === 'activos' && !S.busqueda;
+    if (cc && mostrarLibres) for (let i = 1; i <= Number(D.ajustes.literas); i++)
+      if (!grupos.has(String(i)) && !(cc.fuera.has(i + 'A') && cc.fuera.has(i + 'B'))) grupos.set(String(i), []);
+    const orden = [...grupos.keys()].sort((a, b) => (a === '' ? Infinity : Number(a)) - (b === '' ? Infinity : Number(b)));
     let html = '';
-    for (const [num, ninos] of grupos) {
+    for (const num of orden) {
+      const ninos = grupos.get(num);
       html += `<div class="grupo-litera">${num ? '🛏 Litera ' + esc(num) : 'Sin cama asignada'}</div>`;
       if (!num) { html += ninos.map(tarjeta).join(''); continue; }
       for (const letra of ['A', 'B']) {
         const aqui = ninos.filter(n => cama(n.ubicacion).letra === letra);
         if (aqui.length) html += aqui.map(tarjeta).join('');
-        else if (S.filtroNinos === 'activos' && !S.busqueda) html += `<div class="kid libre"><div class="avatar" style="background:var(--sand);color:var(--muted)">${letra}</div><div class="info"><div class="name">${num}${letra} · ${letra === 'A' ? 'arriba' : 'abajo'}</div><div class="meta">Cama libre</div></div></div>`;
+        else if (mostrarLibres && !(cc && cc.fuera.has(num + letra))) html += `<div class="kid libre" data-action="nuevoEnCama" data-cama="${esc(num + letra)}" title="Dar de alta a un niño en esta cama"><div class="avatar" style="background:var(--sand);color:var(--muted)">${letra}</div><div class="info"><div class="name">${esc(num)}${letra} · ${letra === 'A' ? 'arriba' : 'abajo'}</div><div class="meta">Cama libre · toca para asignar</div></div></div>`;
       }
       html += ninos.filter(n => !['A', 'B'].includes(cama(n.ubicacion).letra)).map(tarjeta).join('');
     }
@@ -1100,7 +1149,8 @@ function vAyuda() {
       <li><strong>«Tabla del día»</strong> muestra todo el día junto, con los totales.</li>
       <li>Con las flechas ◀ ▶ puedes ver o corregir días anteriores.</li>
       <li>En la ficha de cada niño sale su recuento de los últimos 7 días. Se guarda 120 días.</li></ul>`)}
-  ${s('🛏 Camas y literas', `<p>Cada litera tiene un número y dos camas: <strong>A arriba</strong> y <strong>B abajo</strong> (54A, 54B). En <strong>Niños → «🛏 Por cama»</strong> los ves agrupados por litera, con las camas libres. Si pones una cama ya ocupada, la app avisa.</p>`)}
+  ${s('🛏 Camas y literas', `<p>Cada litera tiene un número y dos camas: <strong>A arriba</strong> y <strong>B abajo</strong> (54A, 54B). En <strong>Niños → «🛏 Por cama»</strong> los ves agrupados por litera, con las camas libres. Si pones una cama ya ocupada, la app avisa.</p>
+      <p>En <strong>Ajustes → Camas del centro</strong> pon cuántas literas hay (y las camas fuera de uso, si hay). Así la app te dice cuántas <strong>camas libres</strong> quedan (en Inicio y en Niños), te las sugiere al dar de alta a un niño y tienes un <strong>mapa de camas</strong>: tocando una libre das de alta a un niño directamente en ella.</p>`)}
   ${s('📋 Pegar desde Teams', `<p>Si el ingreso llega como mensaje de Teams:</p><ol>
       <li>En Teams, mantén pulsado el mensaje (o selecciona el texto) y <strong>copia</strong>.</li>
       <li>En la app: <strong>Niños → «📋 Pegar desde Teams»</strong> y pega.</li>
@@ -1146,7 +1196,15 @@ function vAjustes() {
     <div class="field" style="max-width:340px"><label>Bloquear automáticamente tras</label>
       <select id="aj-bloqueo">${[[2, '2 minutos'], [3, '3 minutos'], [5, '5 minutos'], [10, '10 minutos'], [20, '20 minutos'], [30, '30 minutos'], [0, 'Nunca (no recomendado)']].map(([v, t]) => `<option value="${v}" ${Number(a.bloqueoMin) === v ? 'selected' : ''}>${t} sin usar</option>`).join('')}</select>
     </div>
-    <label class="check"><input type="checkbox" id="aj-ayudas" ${a.ayudas !== false ? 'checked' : ''}> Mostrar ayudas y ejemplos debajo de cada campo</label>
+    <div class="section-label" style="margin-top:10px">🛏 Camas del centro</div>
+    <div class="grid2">
+      <div class="field"><label>Número de literas</label><input id="aj-literas" type="number" min="0" max="500" inputmode="numeric" value="${esc(a.literas || '')}" placeholder="Ej.: 55">
+        <small class="hint">Cada litera tiene cama A (arriba) y B (abajo), numeradas del 1 al que pongas. ${a.literas ? `Total: <strong>${Number(a.literas) * 2} camas</strong>.` : ''}</small></div>
+      <div class="field"><label>Camas fuera de uso (opcional)</label><input id="aj-fuera" value="${esc(a.camasFuera || '')}" placeholder="Ej.: 12B, 30A" style="text-transform:uppercase">
+        <small class="hint">Camas que no se pueden usar (rotas, que no existen…). Separadas por comas.</small></div>
+    </div>
+    ${a.literas ? `<button class="btn" data-action="mapaCamas">🛏 Ver mapa de camas</button>` : ''}
+    <label class="check" style="margin-top:12px"><input type="checkbox" id="aj-ayudas" ${a.ayudas !== false ? 'checked' : ''}> Mostrar ayudas y ejemplos debajo de cada campo</label>
   </div>
   <div class="card" style="max-width:720px">
     <div class="card-title"><h2>Seguridad</h2></div>
@@ -1190,6 +1248,8 @@ document.addEventListener('change', e => {
   if (id === 'aj-edu') { D.ajustes.educadora = e.target.value.trim(); guardar(); }
   if (id === 'aj-centro') { D.ajustes.centro = e.target.value.trim(); guardar(); }
   if (id === 'aj-bloqueo') { D.ajustes.bloqueoMin = Number(e.target.value); guardar(); }
+  if (id === 'aj-literas') { D.ajustes.literas = Math.max(0, Math.min(500, parseInt(e.target.value, 10) || 0)) || ''; guardar(); render(); }
+  if (id === 'aj-fuera') { D.ajustes.camasFuera = e.target.value.toUpperCase().split(/[\s,;]+/).filter(Boolean).join(', '); guardar(); render(); }
   if (id === 'rec-fecha' && e.target.value) { S.recFecha = e.target.value > hoyISO() ? hoyISO() : e.target.value; render(); }
   if (id === 'aj-ayudas') { D.ajustes.ayudas = e.target.checked; guardar(); toast(e.target.checked ? 'Ayudas activadas' : 'Ayudas ocultas'); }
 });
@@ -1309,7 +1369,7 @@ function formNinoHTML(n) {
     <div class="field"><label>Centro de procedencia</label><input name="procedencia" value="${esc(n.procedencia)}" placeholder="Si viene de otro centro de acogida"></div>
   </div>
   <div class="grid2">
-    <div class="field"><label>Ubicación (cama)</label><input name="ubicacion" value="${esc(n.ubicacion)}" placeholder="Ej.: 54A (A = arriba, B = abajo)" style="text-transform:uppercase" autocapitalize="characters"></div>
+    <div class="field"><label>Ubicación (cama)</label><input name="ubicacion" value="${esc(n.ubicacion)}" placeholder="Ej.: 54A (A = arriba, B = abajo)" style="text-transform:uppercase" autocapitalize="characters" list="camas-libres">${(cc => cc ? `<small class="hint">Quedan <strong>${cc.libres.length}</strong> camas libres de ${cc.total}${cc.libres.length ? `: ${esc(cc.libres.slice(0, 8).join(", "))}${cc.libres.length > 8 ? "…" : ""}` : ""}.</small><datalist id="camas-libres">${cc.libres.map(c => `<option value="${c}">`).join("")}</datalist>` : "")(camasCentro())}</div>
     <div></div>
   </div>
   <div class="grid2">
@@ -1378,8 +1438,8 @@ function redimensionarFoto(file) {
   });
 }
 
-function abrirFormNino(existente) {
-  const n = existente ? structuredClone(existente) : { id: uid(), contactos: [], documentos: [], objetivos: [] };
+function abrirFormNino(existente, inicial = {}) {
+  const n = existente ? structuredClone(existente) : { id: uid(), contactos: [], documentos: [], objetivos: [], ...inicial };
   let avisoCama = null;
   modal({
     titulo: existente ? 'Editar ficha' : 'Nuevo niño', ayudas: AYUDA_NINO,
@@ -1402,6 +1462,13 @@ function abrirFormNino(existente) {
       if (!n.nombre && !n.codigo) { toast('Pon un nombre o un código'); return false; }
       n.ubicacion = n.ubicacion.toUpperCase().replace(/\s+/g, '');
       const ocupa = n.ubicacion && D.ninos.find(x => x.id !== n.id && !x.baja && x.ubicacion === n.ubicacion);
+      const cc = camasCentro();
+      if (cc && n.ubicacion && !cc.todas.includes(n.ubicacion) && avisoCama !== n.ubicacion + '?') {
+        avisoCama = n.ubicacion + '?';
+        toast(`La cama ${n.ubicacion} no está entre las camas del centro (literas 1–${D.ajustes.literas}${cc.fuera.has(n.ubicacion) ? ', y está fuera de uso' : ''}) — pulsa «Guardar» otra vez si es correcto`, 6000);
+        dlg.querySelector('[name=ubicacion]').focus();
+        return false;
+      }
       if (ocupa && avisoCama !== n.ubicacion) {
         avisoCama = n.ubicacion;
         toast(`La cama ${n.ubicacion} ya la tiene ${nombreNino(ocupa)} — pulsa «Guardar» otra vez si es correcto`);
@@ -1635,6 +1702,9 @@ const ACCIONES = {
   rangoAnimo: d => { S.rangoAnimo = Number(d.d); montarNino(); },
   verHechos: () => { S.verHechos = !S.verHechos; render(); },
   nuevoNino: () => abrirFormNino(),
+  nuevoEnCama: d => { if ($('#modal').open) $('#modal').close(); abrirFormNino(null, { ubicacion: d.cama }); },
+  camaANino: d => { if ($('#modal').open) $('#modal').close(); irANino(d.id, 'ficha'); },
+  mapaCamas: () => abrirMapaCamas(),
   editarNino: d => abrirFormNino(nino(d.id)),
   informe: d => abrirInforme(nino(d.id)),
 
