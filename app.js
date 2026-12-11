@@ -592,7 +592,7 @@ function tFicha(n) {
   const hoy = hoyISO();
   return `
   <div class="facts">
-    <div class="card"><div class="card-title"><h2>Datos de ingreso</h2></div><dl>
+    <div class="card"><div class="card-title"><h2>Datos de ingreso</h2><button class="btn small" data-action="mensajeTeams" data-id="${n.id}">📤 Mensaje para Teams</button></div><dl>
       ${fila('Nombre', n.nombre)}
       ${fila('Fecha de nacimiento', n.fechaNacimiento && `${fmtNum(n.fechaNacimiento)} (${edad(n)})`)}
       ${fila('Lugar de nacimiento', [n.lugarNacimiento, n.pais].filter(Boolean).join(', '))}
@@ -941,6 +941,67 @@ function abrirPegarTeams() {
       if (salidas.length) partes.push(salidas.length === 1 ? '1 salida registrada' : `${salidas.length} salidas registradas`);
       toast(partes.join(' · '));
       if (nuevas.length === 1 && !salidas.length) irANino(nuevas[0].id, 'ficha'); else { S.view = 'ninos'; render(); }
+    },
+  });
+}
+
+// ======================= Mensaje de ingreso para Teams =======================
+// Mismo formato que los mensajes de ingreso que se mandan en Teams
+function mensajeTeams(n) {
+  return [
+    `🟣Nuevo ingreso${n.procedencia ? ' procedente de ' + n.procedencia : ''}`,
+    `Nombre: ${n.nombre || n.codigo || ''}`,
+    `F.nacimiento: ${n.fechaNacimiento ? fmtNum(n.fechaNacimiento) : (n.edadEstimada ? `(${n.edadEstimada} años aprox.)` : '')}`,
+    `Lugar nacimiento: ${[n.lugarNacimiento, n.pais && n.pais !== 'Marruecos' ? n.pais : ''].filter(Boolean).join(', ')}`,
+    `F.entrada: ${fmtNum(n.fechaLlegada)}`,
+    `Documentación: ${textoDocs(n)}`,
+    `Reseñado: ${textoResena(n)}`,
+    `Ubicación: ${n.ubicacion || ''}`,
+  ].join('\n');
+}
+function dataUrlAFile(url, nombre) {
+  const [cab, datos] = url.split(','), tipo = /data:([^;]+)/.exec(cab)?.[1] || 'image/jpeg';
+  const bin = atob(datos), u = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+  return new File([u], nombre, { type: tipo });
+}
+async function copiarTexto(txt) {
+  try { await navigator.clipboard.writeText(txt); return true; }
+  catch (_) {
+    const ta = document.createElement('textarea'); ta.value = txt; ta.style.position = 'fixed'; ta.style.opacity = '0';
+    document.body.appendChild(ta); ta.select();
+    let ok = false; try { ok = document.execCommand('copy'); } catch (__) {}
+    ta.remove(); return ok;
+  }
+}
+function abrirMensajeTeams(n, nuevo) {
+  const txt = mensajeTeams(n);
+  const foto = n.foto ? dataUrlAFile(n.foto, `${(n.ubicacion || 'ingreso')}.jpg`) : null;
+  const puedeCompartir = !!navigator.share;
+  const conFoto = foto && navigator.canShare?.({ files: [foto] });
+  modal({
+    titulo: nuevo ? '✅ Ficha creada · ¿Avisar en Teams?' : '📤 Mensaje para Teams', ok: '📋 Copiar texto',
+    cuerpo: `<p class="muted" style="margin-top:0">${puedeCompartir
+        ? 'Pulsa <strong>Compartir</strong> y elige <strong>Teams</strong>, o copia el texto y pégalo en el chat.'
+        : 'Copia el texto y pégalo en el chat de Teams.'}${n.foto && !conFoto ? ' La foto la tienes que adjuntar aparte en Teams.' : ''}</p>
+      <textarea id="msg-teams" style="min-height:190px;font-family:inherit">${esc(txt)}</textarea>
+      <p class="muted tiny" style="margin:6px 0 0">Puedes retocar el texto antes de copiarlo.</p>
+      ${puedeCompartir ? `<div class="row" style="margin-top:12px">
+        <button type="button" class="btn primary" id="msg-compartir">📤 Compartir${conFoto ? ' con foto' : ''}</button>
+        ${conFoto ? '<button type="button" class="btn" id="msg-compartir-txt">Compartir solo texto</button>' : ''}</div>` : ''}`,
+    alAbrir: dlg => {
+      const texto = () => dlg.querySelector('#msg-teams').value;
+      const compartir = async files => {
+        try { await navigator.share(files ? { files, text: texto() } : { text: texto() }); dlg.close(); }
+        catch (e) { if (e.name !== 'AbortError') toast('No se ha podido compartir. Usa «Copiar texto».'); }
+      };
+      dlg.querySelector('#msg-compartir')?.addEventListener('click', () => compartir(conFoto ? [foto] : null));
+      dlg.querySelector('#msg-compartir-txt')?.addEventListener('click', () => compartir(null));
+    },
+    alAceptar: async dlg => {
+      const ok = await copiarTexto(dlg.querySelector('#msg-teams').value);
+      toast(ok ? 'Texto copiado: pégalo en Teams' : 'No se ha podido copiar; selecciónalo y cópialo a mano');
+      return ok ? undefined : false;
     },
   });
 }
@@ -1342,7 +1403,8 @@ function abrirFormNino(existente) {
       n.documentos = leer('#documentos');
       if (existente) Object.assign(existente, n); else D.ninos.push(n);
       guardar(); toast(existente ? 'Ficha actualizada' : 'Ficha creada');
-      irANino(n.id, existente ? S.tab : 'diario');
+      irANino(n.id, existente ? S.tab : 'ficha');
+      if (!existente) setTimeout(() => abrirMensajeTeams(n, true), 50);
     },
   });
 }
@@ -1500,6 +1562,7 @@ const ACCIONES = {
   filtroNinos: d => { S.filtroNinos = d.f; render(); },
   ordenNinos: d => { S.ordenNinos = d.o; render(); },
   pegarTeams: () => abrirPegarTeams(),
+  mensajeTeams: d => abrirMensajeTeams(nino(d.id)),
   recTipo: d => { S.recTipo = d.k; S.recVista = 'camas'; render(); },
   recVista: () => { S.recVista = S.recVista === 'tabla' ? 'camas' : 'tabla'; render(); },
   recDia: d => { const n = addDays(S.recFecha, Number(d.d)); if (n <= hoyISO()) { S.recFecha = n; render(); } },
