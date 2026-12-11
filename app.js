@@ -594,6 +594,7 @@ function tFicha(n) {
       ${fila('Fecha de nacimiento', n.fechaNacimiento && `${fmtNum(n.fechaNacimiento)} (${edad(n)})`)}
       ${fila('Lugar de nacimiento', [n.lugarNacimiento, n.pais].filter(Boolean).join(', '))}
       ${fila('Fecha de entrada', n.fechaLlegada && fmtNum(n.fechaLlegada) + ` (hace ${diasEntre(n.fechaLlegada, hoy)} días)`)}
+      ${fila('Centro de procedencia', n.procedencia)}
       ${fila('Documentación', textoDocs(n))}
       ${fila('Reseñado', textoResena(n) || 'Sin indicar')}
       ${fila('Ubicación (cama)', textoCama(n.ubicacion))}
@@ -665,7 +666,8 @@ function vAgenda() {
 const sinTildes = s => (s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 function claveCampo(etq) {
   const e = sinTildes(etq).replace(/[^a-z ]/g, ' ').replace(/\s+/g, ' ').trim();
-  if (/lugar( de)? n|nacid[oa] en|ciudad|^procedencia$/.test(e)) return 'lugarNacimiento';
+  if (/procedencia|procede de|centro (de )?(origen|anterior)/.test(e)) return 'procedencia';
+  if (/lugar( de)? n|nacid[oa] en|ciudad/.test(e)) return 'lugarNacimiento';
   // admite erratas: «F.nscimiento», «F nac», «Fecha nacim.»…
   if (/^(f|fecha|fec|fch|fha)( de)? ?n[a-z]*$|nacimiento|nascimiento|nscimiento/.test(e)) return 'fechaNacimiento';
   if (/^(f|fecha|fec|fch|fha)( de)? ?(e|entr|entrada|ingreso|llegada)[a-z]*$|^entrada$|^ingreso$|^llegada$/.test(e)) return 'fechaLlegada';
@@ -720,7 +722,7 @@ function leerTeams(texto) {
   const re = /([A-Za-zÁÉÍÓÚÜáéíóúüÑñ.][A-Za-zÁÉÍÓÚÜáéíóúüÑñ. ]{1,30}?)[ \t]*[:=][ \t]*/g;
   // Si no hay coma entre campos («nombre: adam atlantida fecha nacimiento: …») la etiqueta capturada
   // arrastra palabras del valor anterior: se quitan las del principio que no son de etiqueta.
-  const VOCAB = new Set('nombre y apellidos completo fecha f fec fch de del nacimiento nac lugar entrada ingreso llegada documentacion documentos documento resenado resenada resena ubicacion cama litera habitacion pais nacionalidad menor ciudad procedencia nacido nacida en'.split(' '));
+  const VOCAB = new Set('nombre y apellidos completo fecha f fec fch de del nacimiento nac lugar entrada ingreso llegada documentacion documentos documento resenado resenada resena ubicacion cama litera habitacion pais nacionalidad menor ciudad procedencia nacido nacida en centro origen anterior'.split(' '));
   const marcas = [];
   let m;
   while ((m = re.exec(texto))) {
@@ -771,7 +773,7 @@ function leerTeams(texto) {
         return { tipo, nota: tipo === 'Otro' ? p : '', caducidad: '' };
       });
     }
-    if (f._procede) { n.procedencia = f._procede; n.observaciones = `Ingreso procedente de ${f._procede}.`; }
+    if (f.procedencia || f._procede) n.procedencia = f.procedencia || f._procede;
     return n;
   });
   // Lista de abandonos del parte: «1. Nombre Apellido desde 11/12/2026 a las 15:15»
@@ -801,7 +803,7 @@ function abrirPegarTeams() {
       <strong>${esc(n.nombre || '(sin nombre)')}</strong> ${existe(n) ? '<span class="chip amber">Ya existe: no se creará</span>' : '<span class="chip teal">Nueva ficha</span>'}
       <dl style="margin-top:8px">${[['Fecha de nacimiento', fmtNum(n.fechaNacimiento)], ['Lugar de nacimiento', [n.lugarNacimiento, n.pais].filter(Boolean).join(', ')],
         ['Fecha de entrada', fmtNum(n.fechaLlegada)], ['Documentación', textoDocs(n)], ['Reseñado', textoResena(n)], ['Ubicación (cama)', textoCama(n.ubicacion)],
-        ...(n.procedencia ? [['Procede de', n.procedencia]] : [])]
+        ['Centro de procedencia', n.procedencia]]
         .map(([k, x]) => `<dt>${k}</dt><dd>${x ? esc(x) : '<span class="muted">—</span>'}</dd>`).join('')}</dl></div>`).join('');
     const ab = res.abandonos.length ? `<div class="section-label" style="margin-top:16px">Abandonos en el mensaje</div>` + res.abandonos.map((a, i) => {
       const n = buscarPorNombre(a.nombre);
@@ -826,7 +828,7 @@ function abrirPegarTeams() {
       const nuevas = res.fichas.filter(n => !existe(n));
       const salidas = [...dlg.querySelectorAll('[data-ab]:checked')].map(c => res.abandonos[c.dataset.ab]);
       if (!nuevas.length && !salidas.length) { toast(res.fichas.length ? 'Esos niños ya existen' : 'No se ha encontrado ningún dato. Revisa el texto pegado.'); return false; }
-      for (const n of nuevas) { n.fechaLlegada ||= hoyISO(); delete n.procedencia; D.ninos.push(n); }
+      for (const n of nuevas) { n.fechaLlegada ||= hoyISO(); D.ninos.push(n); }
       for (const a of salidas) {
         const n = buscarPorNombre(a.nombre); if (!n || n.baja) continue;
         n.baja = true; n.fechaBaja = a.fecha || hoyISO(); n.motivoBaja = `Abandono${a.hora ? ' (' + a.hora + ')' : ''}`;
@@ -897,6 +899,7 @@ function vAyuda() {
       ['Fecha de nacimiento', 'La de su documentación. La edad se calcula sola.', '05/09/2012'],
       ['Lugar de nacimiento', 'Ciudad y país.', 'Fez, Marruecos'],
       ['Fecha de entrada', 'El día que entró en el centro.', '01/12/2026'],
+      ['Centro de procedencia', 'El centro de acogida donde estaba antes de venir a este (si viene de otro).', 'Centro Ejemplo'],
       ['Documentación', 'Cada documento con su caducidad. La app avisa 45 días antes de que caduque. Vacío = «Sin documentación».', 'Pasaporte · caduca 31/05/2027'],
       ['Reseñado', 'Si ya tiene hecha la reseña policial. Si está pendiente, sale un aviso en su ficha.', 'Sí (12/12/2026)'],
       ['Ubicación (cama)', 'Número de litera + letra. A = arriba, B = abajo.', '54A'],
@@ -923,7 +926,7 @@ function vAyuda() {
       <li>En la app: <strong>Niños → «📋 Pegar desde Teams»</strong> y pega.</li>
       <li>Revisa lo que ha entendido y pulsa <strong>Crear</strong>. Si hay varios niños en el texto, crea una ficha para cada uno.</li>
       <li>La foto: guárdala desde Teams y añádela en «Editar ficha» → «Elegir de la galería».</li></ol>
-      <p>Entiende el formato de los mensajes de ingreso (Nombre, F. nacimiento, Lugar nacimiento, F. entrada, Documentación, Reseñado, Ubicación), aunque tengan erratas. Si la fecha de entrada está vacía, usa la fecha del mensaje. «Procedente de…» se guarda en observaciones.</p>
+      <p>Entiende el formato de los mensajes de ingreso (Nombre, F. nacimiento, Lugar nacimiento, F. entrada, Documentación, Reseñado, Ubicación), aunque tengan erratas. Si la fecha de entrada está vacía, usa la fecha del mensaje. «Procedente de…» se guarda como <strong>centro de procedencia</strong>.</p>
       <p>Si pegas también el <strong>parte con los ABANDONOS</strong>, la app busca a esos niños en tu cuaderno y te ofrece registrarles la salida.</p>`)}
   ${s('📄 Informes', `<p>En la ficha, <strong>«📄 Informe PDF»</strong>: elige las fechas y qué incluir. Puedes añadir una valoración final. ${window.api.esWeb ? 'En el móvil se abre el informe y eliges <strong>«Guardar como PDF»</strong>.' : 'Se guarda donde elijas y se abre solo.'}</p>`)}
   ${s('🔒 Seguridad, huella y copias', `<ul>
@@ -1014,6 +1017,7 @@ const AYUDA_NINO = {
   lugarNacimiento: 'Ciudad o pueblo donde nació. Ej.: Fez',
   pais: 'Ej.: Marruecos',
   fechaLlegada: 'Día en que entró en el centro. Ej.: 01/12/2026',
+  procedencia: 'Centro de acogida donde estaba antes de venir a este. Vacío si llega directamente.',
   ubicacion: 'Cama asignada: número de la litera + letra. A = arriba, B = abajo. Ej.: 54A',
   resenado: 'Si ya tiene hecha la reseña policial (registro con huellas y foto). «Pendiente» = todavía no.',
   fechaResena: 'Solo si está reseñado.',
@@ -1103,7 +1107,11 @@ function formNinoHTML(n) {
   </div>
   <div class="grid2">
     <div class="field"><label>Fecha de entrada</label><input type="date" name="fechaLlegada" value="${esc(n.fechaLlegada || hoyISO())}"></div>
+    <div class="field"><label>Centro de procedencia</label><input name="procedencia" value="${esc(n.procedencia)}" placeholder="Si viene de otro centro de acogida"></div>
+  </div>
+  <div class="grid2">
     <div class="field"><label>Ubicación (cama)</label><input name="ubicacion" value="${esc(n.ubicacion)}" placeholder="Ej.: 54A (A = arriba, B = abajo)" style="text-transform:uppercase" autocapitalize="characters"></div>
+    <div></div>
   </div>
   <div class="grid2">
     <div class="field"><label>Reseñado</label><select name="resenado">${opt(RESENA, n.resenado)}</select></div>
@@ -1190,7 +1198,7 @@ function abrirFormNino(existente) {
     },
     alAceptar: dlg => {
       const f = dlg.querySelector('form');
-      for (const k of ['nombre', 'codigo', 'fechaNacimiento', 'edadEstimada', 'fechaLlegada', 'pais', 'lugarNacimiento', 'ubicacion', 'resenado', 'fechaResena', 'colegio', 'idiomas', 'nivelEspanol', 'alergias', 'medicacion', 'dieta', 'salud', 'observaciones'])
+      for (const k of ['nombre', 'codigo', 'fechaNacimiento', 'edadEstimada', 'fechaLlegada', 'procedencia', 'pais', 'lugarNacimiento', 'ubicacion', 'resenado', 'fechaResena', 'colegio', 'idiomas', 'nivelEspanol', 'alergias', 'medicacion', 'dieta', 'salud', 'observaciones'])
         n[k] = f.elements[k].value.trim();
       if (!n.nombre && !n.codigo) { toast('Pon un nombre o un código'); return false; }
       n.ubicacion = n.ubicacion.toUpperCase().replace(/\s+/g, '');
@@ -1326,7 +1334,7 @@ function htmlInforme(n, op) {
   ${op.datos ? `<div class="cols">
     <div><h2>Datos de ingreso</h2><table>
       ${fila('Nombre', n.nombre)}${n.fechaNacimiento ? fila('Fecha de nacimiento', `${fmtNum(n.fechaNacimiento)} (${edad(n)})`) : fila('Edad', edad(n))}
-      ${fila('Lugar de nacimiento', [n.lugarNacimiento, n.pais].filter(Boolean).join(', '))}${fila('Fecha de entrada', fmtNum(n.fechaLlegada))}
+      ${fila('Lugar de nacimiento', [n.lugarNacimiento, n.pais].filter(Boolean).join(', '))}${fila('Fecha de entrada', fmtNum(n.fechaLlegada))}${fila('Centro de procedencia', n.procedencia)}
       ${fila('Documentación', textoDocs(n))}${fila('Reseñado', textoResena(n))}${fila('Ubicación (cama)', textoCama(n.ubicacion))}
       ${fila('Código', n.codigo)}${fila('Idiomas', n.idiomas)}${fila('Nivel de español', n.nivelEspanol)}${fila('Colegio / curso', n.colegio)}
     </table>
