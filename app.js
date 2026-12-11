@@ -71,7 +71,10 @@ function abrirMapaCamas() {
   if (!cc) { S.view = 'ajustes'; render(); return toast('Primero indica en Ajustes cuántas literas tiene el centro'); }
   const N = Number(D.ajustes.literas);
   let html = '';
+  const mods = modulos();
   for (let i = 1; i <= N; i++) for (const l of ['A', 'B']) {
+    const mi = l === 'A' && mods.find(m => Number(m.desde) === i);
+    if (mi) html += `<div class="grupo-litera" style="grid-column:1/-1;margin-top:6px">${esc(mi.nombre)} · literas ${mi.desde}–${mi.hasta}</div>`;
     const c = i + l, n = cc.ocup.get(c);
     if (cc.fuera.has(c)) html += `<div class="rec-tile cama-fuera" title="Fuera de uso"><b>${c}</b><span class="rec-nom">fuera de uso</span></div>`;
     else if (n) html += `<button type="button" class="rec-tile on" data-action="camaANino" data-id="${n.id}" title="${esc(nombreNino(n))}"><b>${c}</b><span class="rec-nom">${esc(nombreNino(n))}</span></button>`;
@@ -286,6 +289,22 @@ function alertasDocumentos(dias = 45) {
   return out.sort((a, b) => a.d.caducidad.localeCompare(b.d.caducidad));
 }
 
+// «Ahora / Siguiente» según el horario del centro
+function bloqueHorario() {
+  const h = horario(); if (!h.length) return '';
+  const min = ahoraMin();
+  const ahora = h.filter(x => min >= aMin(x.ini) && min < aMin(x.fin));
+  const sig = h.find(x => aMin(x.ini) > min);
+  const finde = esFinde(hoyISO());
+  const enlace = txt => { const s = sinTildes(txt); const k = /desayun/.test(s) ? 'd' : /comida|almuerz/.test(s) ? 'a' : /cena/.test(s) ? 'c' : /duch/.test(s) ? 'u' : /movil/.test(s) && !finde ? 'p' : '';
+    return k ? ` <button class="btn small" data-action="irRecuento" data-k="${k}">Recuento</button>` : ''; };
+  return `<div class="horario-hoy">
+    <div><span class="muted tiny">AHORA</span><div class="h-act">${ahora.length ? ahora.map(x => `<strong>${esc(x.txt)}</strong> <span class="muted">${x.ini}–${x.fin}</span>${enlace(x.txt)}`).join('<br>') : '<span class="muted">—</span>'}</div></div>
+    <div><span class="muted tiny">SIGUIENTE</span><div class="h-act">${sig ? `<strong>${esc(sig.txt)}</strong> <span class="muted">a las ${sig.ini}</span>` : '<span class="muted">Nada más hoy</span>'}</div></div>
+    ${finde ? '<div class="h-finde">📱 Fin de semana: tienen el móvil todo el día</div>' : ''}
+  </div>`;
+}
+
 function vInicio() {
   const hoy = hoyISO();
   const activos = D.ninos.filter(n => !n.baja);
@@ -323,6 +342,7 @@ function vInicio() {
     <div class="stat ${docs.length ? 'alert' : ''}"><b>${docs.length}</b><span>documentos por caducar</span></div>
     <div class="stat ${incSemana ? 'alert' : ''}"><b>${incSemana}</b><span>incidencias (7 días)</span></div>
   </div>
+  ${bloqueHorario()}
   <div class="dash">
     <div class="dash-col">
       <div class="card">
@@ -714,21 +734,79 @@ function vAgenda() {
 }
 
 // ======================= Recuento: comidas y duchas por cama =======================
-// D.registros: un elemento por niño y día → { id: 'fecha|ninoId', fecha, ninoId, d, a, c, u }
-// d = desayuno, a = almuerzo, c = cena, u = ducha; el valor es la hora a la que se marcó.
+// D.registros: un elemento por niño y día → { id: 'fecha|ninoId', fecha, ninoId, d, a, c, u, ut, p }
+// d = desayuno, a = comida, c = cena, u = ducha (ut = turno), p = móvil recogido; el valor es la hora.
 const TIPOS_REC = [
   { k: 'd', n: 'Desayuno', ico: '☕' },
-  { k: 'a', n: 'Almuerzo', ico: '🍲' },
+  { k: 'a', n: 'Comida', ico: '🍲' },
   { k: 'c', n: 'Cena', ico: '🍽️' },
   { k: 'u', n: 'Ducha', ico: '🚿' },
+  { k: 'p', n: 'Móvil', ico: '📱', largo: 'móvil recogido' },
 ];
 const tipoRec = k => TIPOS_REC.find(t => t.k === k);
-// La ducha lleva además el turno: ut = 'm' (mañana), 't' (tarde) o 'n' (noche)
-const TURNOS = [{ k: 'm', n: 'Mañana', ico: '☀️' }, { k: 't', n: 'Tarde', ico: '🌤️' }, { k: 'n', n: 'Noche', ico: '🌙' }];
-function turnoPorHora(h = new Date().getHours()) { return h >= 6 && h < 14 ? 'm' : h >= 14 && h < 21 ? 't' : 'n'; }
-const turnoDe = r => r?.ut || (r?.u ? turnoPorHora(Number(r.u.slice(0, 2))) : '');
-const turno = k => TURNOS.find(t => t.k === k);
-function tipoPorHora() { const h = new Date().getHours(); return h < 11 ? 'd' : h < 17 ? 'a' : 'c'; }
+const esFinde = f => [0, 6].includes(new Date(f + 'T12:00:00').getDay());
+
+// ---- Horario del centro (editable en Ajustes; una actividad por línea «HH:MM-HH:MM Texto») ----
+const HORARIO_DEF = [
+  '08:00-09:00 Despertar, aseo personal, hacer camas y orden',
+  '09:00-09:30 Desayuno',
+  '12:30-13:30 Duchas · Turno 1',
+  '13:00-14:00 Comida',
+  '14:00-15:00 Siesta / descanso',
+  '15:00-16:30 Refuerzo educativo / talleres / actividades formativas',
+  '16:30-17:30 Deporte / actividades organizadas',
+  '17:30-19:00 Talleres / manualidades / ocio',
+  '19:00-20:00 Duchas · Turno 2',
+  '20:00-21:00 Cena',
+  '21:00-21:30 Recogida de móviles',
+  '22:00-22:30 Higiene, preparación y descanso',
+].join('\n');
+const aMin = hhmm => { const [h, m] = hhmm.split(':').map(Number); return h * 60 + (m || 0); };
+const ahoraMin = () => { const d = new Date(); return d.getHours() * 60 + d.getMinutes(); };
+function horario() {
+  return String(D?.ajustes?.horario || HORARIO_DEF).split(/\r?\n/).map(l => {
+    const m = /^\s*(\d{1,2}[:.]\d{2})\s*[-–a]+\s*(\d{1,2}[:.]\d{2})\s+(.+)$/.exec(l);
+    return m && { ini: m[1].replace('.', ':').padStart(5, '0'), fin: m[2].replace('.', ':').padStart(5, '0'), txt: m[3].trim() };
+  }).filter(Boolean).sort((a, b) => aMin(a.ini) - aMin(b.ini));
+}
+const buscarHorario = re => horario().filter(h => re.test(sinTildes(h.txt)));
+
+// La ducha lleva el turno (ut): '1', '2'… según las líneas de «Duchas» del horario, o 'f' (fuera de turno)
+function turnosDucha() {
+  const t = buscarHorario(/duch/).map((h, i) => ({ k: String(i + 1), n: `Turno ${i + 1}`, ico: `${i + 1}️⃣`, ini: h.ini, fin: h.fin }));
+  return [...t, { k: 'f', n: 'Fuera de turno', ico: '🚿' }];
+}
+const TURNOS_ANTIGUOS = { m: '☀️', t: '🌤️', n: '🌙' };
+const turno = k => turnosDucha().find(t => t.k === k) || (TURNOS_ANTIGUOS[k] && { k, n: '', ico: TURNOS_ANTIGUOS[k] });
+// Turno que toca a esa hora (con media hora de margen antes y después)
+function turnoPorHora(min = ahoraMin()) {
+  const t = turnosDucha().find(x => x.ini && min >= aMin(x.ini) - 30 && min < aMin(x.fin) + 30);
+  return t ? t.k : 'f';
+}
+const turnoDe = r => r?.ut || (r?.u ? turnoPorHora(aMin(r.u)) : '');
+// Qué recuento toca ahora según el horario (comidas y recogida de móviles)
+function tipoPorHora(min = ahoraMin()) {
+  const movil = buscarHorario(/movil/)[0];
+  if (movil && !esFinde(hoyISO()) && min >= aMin(movil.ini) - 15 && min < aMin(movil.fin) + 60) return 'p';
+  const comidas = [['d', /desayun/], ['a', /comida|almuerz/], ['c', /cena/]].map(([k, re]) => ({ k, h: buscarHorario(re)[0] })).filter(x => x.h);
+  let k = 'd';
+  for (const x of comidas) if (min >= aMin(x.h.ini) - 60) k = x.k;
+  return k;
+}
+
+// ---- Módulos (Ajustes): cada uno es un rango de literas ----
+const modulos = () => (D.ajustes.modulos || []).map((m, i) => ({ ...m, i, nombre: m.nombre || `Módulo ${i + 1}` }))
+  .filter(m => Number(m.desde) && Number(m.hasta));
+function moduloDe(n) {
+  const c = cama(n.ubicacion); if (!c) return null;
+  return modulos().find(m => Number(c.num) >= Number(m.desde) && Number(c.num) <= Number(m.hasta)) || null;
+}
+// Lista de niños del recuento (todos o los del módulo elegido)
+function listaRec(f) {
+  const l = ninosDelDia(f);
+  if (S.recModulo === '' || S.recModulo == null || !modulos().some(m => String(m.i) === String(S.recModulo))) return l;
+  return l.filter(n => String(moduloDe(n)?.i) === String(S.recModulo));
+}
 const registro = (fecha, id) => D.registros.find(r => r.id === `${fecha}|${id}`);
 // Niños que estaban en el centro ese día
 function ninosDelDia(fecha) {
@@ -739,7 +817,7 @@ function ultimaDucha(id, hasta) {
   for (const r of D.registros) if (r.ninoId === id && r.u && r.fecha <= hasta && r.fecha > u) u = r.fecha;
   return u;
 }
-function cuentaRec(fecha, k, lista = ninosDelDia(fecha)) {
+function cuentaRec(fecha, k, lista = listaRec(fecha)) {
   return { hechos: lista.filter(n => registro(fecha, n.id)?.[k]).length, total: lista.length };
 }
 function marcarRec(fecha, id, k, valor) {
@@ -755,10 +833,13 @@ function marcarRec(fecha, id, k, valor) {
   }
 }
 function vRecuento() {
-  S.recFecha ||= hoyISO(); S.recTipo ||= tipoPorHora(); S.recVista ||= 'camas'; S.recTurno ||= turnoPorHora();
-  const f = S.recFecha, k = S.recTipo, lista = ninosDelDia(f), esHoy = f === hoyISO();
+  S.recFecha ||= hoyISO(); S.recTipo ||= tipoPorHora(); S.recVista ||= 'camas'; S.recTurno ||= turnoPorHora(); S.recModulo ??= '';
+  if (!turnosDucha().some(x => x.k === S.recTurno)) S.recTurno = turnoPorHora();
+  const f = S.recFecha, k = S.recTipo, lista = listaRec(f), esHoy = f === hoyISO(), finde = esFinde(f);
   const tabs = TIPOS_REC.map(t => { const c = cuentaRec(f, t.k, lista);
-    return `<button class="${t.k === k ? 'on' : ''}" data-action="recTipo" data-k="${t.k}">${t.ico} ${t.n} <span class="rec-cnt">${c.hechos}/${c.total}</span></button>`; }).join('');
+    return `<button class="${t.k === k ? 'on' : ''}" data-action="recTipo" data-k="${t.k}">${t.ico} ${t.n} <span class="rec-cnt">${t.k === 'p' && finde && !c.hechos ? 'finde' : c.hechos + '/' + c.total}</span></button>`; }).join('');
+  const mods = modulos();
+  const segMod = mods.length ? `<div class="seg rec-modulos"><button class="${S.recModulo === '' ? 'on' : ''}" data-action="recModulo" data-m="">Todos</button>${mods.map(m => `<button class="${String(S.recModulo) === String(m.i) ? 'on' : ''}" data-action="recModulo" data-m="${m.i}">${esc(m.nombre)} <span class="rec-cnt">${m.desde}–${m.hasta}</span></button>`).join('')}</div>` : '';
   const cab = `
   <div class="view-head"><div><h1>Recuento</h1><p class="muted" style="margin:4px 0 0">Toca cada cama al darle la comida o cuando se duche.</p></div>
     <div class="actions rec-fecha">
@@ -767,24 +848,25 @@ function vRecuento() {
       <button class="btn" data-action="recDia" data-d="1" title="Día siguiente" ${esHoy ? 'disabled' : ''}>▶</button>
       ${esHoy ? '' : '<button class="btn" data-action="recHoy">Hoy</button>'}
     </div></div>
-  <div class="seg rec-tipos">${tabs}<button class="${S.recVista === 'tabla' ? 'on' : ''}" data-action="recVista">📋 Tabla del día</button></div>`;
-  if (!lista.length) return cab + `<div class="card empty"><p>No hay niños activos ese día.</p><button class="btn primary" data-nav="ninos">Ir a Niños</button></div>`;
+  ${segMod}<div class="seg rec-tipos">${tabs}<button class="${S.recVista === 'tabla' ? 'on' : ''}" data-action="recVista">📋 Tabla del día</button></div>`;
+  if (!lista.length) return cab + `<div class="card empty"><p>${S.recModulo !== '' && mods.length ? 'No hay niños en las camas de este módulo.' : 'No hay niños activos ese día.'}</p><button class="btn primary" data-nav="ninos">Ir a Niños</button></div>`;
   if (S.recVista === 'tabla') return cab + tablaRecuento(f, lista);
   const t = tipoRec(k);
+  if (k === 'p' && finde && !S.recForzarMovil && !cuentaRec(f, 'p', lista).hechos) return cab + `<div class="card empty"><p style="font-size:16px">📱 ${fmtFecha(f, true).replace(/^./, c => c.toUpperCase())}: <strong>fin de semana</strong>, se les deja el móvil todo el día.</p><p class="muted">No hace falta recogerlo. Si hoy se recogen igualmente, puedes apuntarlo.</p><button class="btn" data-action="recForzarMovil">Apuntar recogida igualmente</button></div>`;
   const tiles = lista.map(n => tileRec(n, f, k)).join('');
   return cab + `
   <div class="card rec-resumen" id="rec-resumen">${resumenRec(f, k, lista)}</div>
-  ${k === 'u' ? `<div class="seg rec-turnos"><span class="muted">Turno:</span>${TURNOS.map(x => `<button class="${x.k === S.recTurno ? 'on' : ''}" data-action="recTurno" data-t="${x.k}">${x.ico} ${x.n}</button>`).join('')}</div>` : ''}
+  ${k === 'u' ? `<div class="seg rec-turnos"><span class="muted">Turno:</span>${turnosDucha().map(x => `<button class="${x.k === S.recTurno ? 'on' : ''}" data-action="recTurno" data-t="${x.k}">${x.n}${x.ini ? `<span class="rec-cnt">${x.ini}–${x.fin}</span>` : ''}</button>`).join('')}</div>` : ''}
   <div class="rec-grid" data-tipo="${k}">${tiles}</div>
   <div class="row" style="margin-top:14px;justify-content:flex-end">
     <button class="btn" data-action="recTodos">Marcar todos: ${t.ico} ${t.n.toLowerCase()}</button>
   </div>`;
 }
-function resumenRec(f, k, lista = ninosDelDia(f)) {
+function resumenRec(f, k, lista = listaRec(f)) {
   const t = tipoRec(k), c = cuentaRec(f, k, lista);
   const faltan = lista.filter(n => !registro(f, n.id)?.[k]);
-  const porTurno = k === 'u' ? `<span class="rec-por-turno">${TURNOS.map(x => `<span>${x.ico} ${lista.filter(n => { const r = registro(f, n.id); return r?.u && turnoDe(r) === x.k; }).length}</span>`).join('')}</span>` : '';
-  return `<div class="rec-num"><b>${c.hechos}</b> de ${c.total} <span>${t.ico} ${t.n.toLowerCase()}</span>${porTurno}</div>
+  const porTurno = k === 'u' ? `<span class="rec-por-turno">${turnosDucha().map(x => `<span title="${x.n}">${x.ico} ${lista.filter(n => { const r = registro(f, n.id); return r?.u && turnoDe(r) === x.k; }).length}</span>`).join('')}</span>` : '';
+  return `<div class="rec-num"><b>${c.hechos}</b> de ${c.total} <span>${t.ico} ${(t.largo || t.n).toLowerCase()}</span>${porTurno}</div>
     ${faltan.length ? `<div class="rec-faltan"><span class="muted">Faltan ${faltan.length}:</span> ${faltan.slice(0, 40).map(n => `<span class="chip">${esc(n.ubicacion || nombreNino(n))}</span>`).join(' ')}${faltan.length > 40 ? ' …' : ''}</div>`
       : `<div class="rec-faltan" style="color:var(--teal)">✅ Todos</div>`}`;
 }
@@ -1142,10 +1224,13 @@ function vAyuda() {
   ${s('📅 Agenda', `<p>Citas y trámites, de un niño o generales. Los de los próximos 7 días salen en Inicio; los atrasados, en rojo.</p>
       <p class="muted">Ej.: Cita pediatra · Renovar NIE · Reunión con el colegio · Juzgado.</p>`)}
   ${s('✓ Recuento de comidas y duchas', `<ol>
-      <li>Entra en <strong>Recuento</strong>. Sale ya elegida la comida según la hora (desayuno, almuerzo o cena); cámbiala arriba si hace falta, o elige <strong>Ducha</strong>.</li>
+      <li>Entra en <strong>Recuento</strong> (o pulsa «Recuento» en el horario de Inicio). Sale ya elegido lo que toca según el horario: desayuno, comida, cena, ducha o recogida de móviles.</li>
       <li>Toca la cama de cada niño al darle la comida: se pone en verde con la hora. Si te equivocas, tócala otra vez.</li>
       <li>Arriba ves cuántos van y <strong>qué camas faltan</strong>.</li></ol>
-      <ul><li>En Ducha eliges el turno (<strong>☀️ mañana, 🌤️ tarde o 🌙 noche</strong>; sale solo según la hora). Cada cama muestra en qué turno se duchó, y las que faltan, hace cuántos días (en rojo si son 2 o más).</li>
+      <ul><li>En Ducha eliges el turno (<strong>Turno 1, Turno 2 o fuera de turno</strong>; sale solo según la hora). Cada cama muestra en qué turno se duchó, y las que faltan, hace cuántos días (en rojo si son 2 o más).</li>
+      <li><strong>📱 Móvil:</strong> para la recogida de móviles. Los sábados y domingos no hace falta: tienen el móvil todo el día.</li>
+      <li>Si en Ajustes indicas los <strong>módulos</strong> (qué literas van en cada uno), arriba podrás elegir hacer el recuento solo de tu módulo.</li>
+      <li>El <strong>horario del centro</strong> se cambia en Ajustes; con él se ve en Inicio qué toca ahora y qué viene después.</li>
       <li><strong>«Tabla del día»</strong> muestra todo el día junto, con los totales.</li>
       <li>Con las flechas ◀ ▶ puedes ver o corregir días anteriores.</li>
       <li>En la ficha de cada niño sale su recuento de los últimos 7 días. Se guarda 120 días.</li></ul>`)}
@@ -1204,6 +1289,18 @@ function vAjustes() {
         <small class="hint">Camas que no se pueden usar (rotas, que no existen…). Separadas por comas.</small></div>
     </div>
     ${a.literas ? `<button class="btn" data-action="mapaCamas">🛏 Ver mapa de camas</button>` : ''}
+    <div class="section-label" style="margin-top:18px">Módulos</div>
+    <p class="muted tiny" style="margin:0 0 8px">Qué literas van en cada módulo. Sirve para hacer el recuento solo de tu módulo. Si todavía no lo sabes, déjalo vacío.</p>
+    ${(a.modulos?.length ? a.modulos : [{}, {}]).map((m, i) => `<div class="row modulo-fila">
+      <input class="mod-in" data-i="${i}" data-f="nombre" value="${esc(m.nombre || '')}" placeholder="Módulo ${i + 1}" style="flex:1 1 140px">
+      <span class="muted">literas del</span><input class="mod-in" data-i="${i}" data-f="desde" type="number" min="1" inputmode="numeric" value="${esc(m.desde || '')}" style="width:80px">
+      <span class="muted">al</span><input class="mod-in" data-i="${i}" data-f="hasta" type="number" min="1" inputmode="numeric" value="${esc(m.hasta || '')}" style="width:80px">
+      ${a.modulos?.length > 1 ? `<button class="icon-btn" data-action="moduloMenos" data-i="${i}" title="Quitar módulo">✕</button>` : ''}</div>`).join('')}
+    <button class="btn small" data-action="moduloMas" style="margin-top:6px">+ Añadir módulo</button>
+    <div class="section-label" style="margin-top:18px">Horario del centro</div>
+    <p class="muted tiny" style="margin:0 0 8px">Una actividad por línea: <code>09:00-09:30 Desayuno</code>. Se usa para «Ahora / Siguiente» en Inicio y para elegir sola la comida y el turno de ducha en el Recuento (las líneas con «Duchas» son los turnos).</p>
+    <textarea id="aj-horario" style="min-height:220px;font-size:14px">${esc(a.horario || HORARIO_DEF)}</textarea>
+    <button class="btn small" data-action="horarioDef" style="margin-top:6px">Restablecer el de ejemplo</button>
     <label class="check" style="margin-top:12px"><input type="checkbox" id="aj-ayudas" ${a.ayudas !== false ? 'checked' : ''}> Mostrar ayudas y ejemplos debajo de cada campo</label>
   </div>
   <div class="card" style="max-width:720px">
@@ -1248,6 +1345,14 @@ document.addEventListener('change', e => {
   if (id === 'aj-edu') { D.ajustes.educadora = e.target.value.trim(); guardar(); }
   if (id === 'aj-centro') { D.ajustes.centro = e.target.value.trim(); guardar(); }
   if (id === 'aj-bloqueo') { D.ajustes.bloqueoMin = Number(e.target.value); guardar(); }
+  if (id === 'aj-horario') { const v = e.target.value.trim(); if (v === HORARIO_DEF) delete D.ajustes.horario; else D.ajustes.horario = v; guardar(); toast('Horario guardado'); }
+  if (e.target.classList.contains('mod-in')) {
+    const i = Number(e.target.dataset.i), k = e.target.dataset.f;
+    D.ajustes.modulos ||= [];
+    while (D.ajustes.modulos.length <= i) D.ajustes.modulos.push({ nombre: '', desde: '', hasta: '' });
+    D.ajustes.modulos[i][k] = k === 'nombre' ? e.target.value.trim() : (parseInt(e.target.value, 10) || '');
+    guardar();
+  }
   if (id === 'aj-literas') { D.ajustes.literas = Math.max(0, Math.min(500, parseInt(e.target.value, 10) || 0)) || ''; guardar(); render(); }
   if (id === 'aj-fuera') { D.ajustes.camasFuera = e.target.value.toUpperCase().split(/[\s,;]+/).filter(Boolean).join(', '); guardar(); render(); }
   if (id === 'rec-fecha' && e.target.value) { S.recFecha = e.target.value > hoyISO() ? hoyISO() : e.target.value; render(); }
@@ -1640,10 +1745,16 @@ const ACCIONES = {
   ordenNinos: d => { S.ordenNinos = d.o; render(); },
   pegarTeams: () => abrirPegarTeams(),
   mensajeTeams: d => abrirMensajeTeams(nino(d.id)),
-  recTipo: d => { S.recTipo = d.k; S.recVista = 'camas'; render(); },
+  recTipo: d => { S.recTipo = d.k; S.recVista = 'camas'; S.recForzarMovil = false; render(); },
   recTurno: d => { S.recTurno = d.t; render(); },
+  irRecuento: d => { S.view = 'recuento'; S.recTipo = d.k; S.recVista = 'camas'; S.recFecha = hoyISO(); if (d.k === 'u') S.recTurno = turnoPorHora(); render(); },
+  horarioDef: () => confirmar('Restablecer horario', 'Se volverá a poner el horario de ejemplo. Lo que hayas cambiado se perderá.', 'Restablecer', () => { delete D.ajustes.horario; guardar(); render(); }),
+  moduloMas: () => { D.ajustes.modulos = [...(D.ajustes.modulos || []), { nombre: '', desde: '', hasta: '' }]; guardar(); render(); },
+  moduloMenos: d => { D.ajustes.modulos.splice(Number(d.i), 1); guardar(); render(); },
+  recModulo: d => { S.recModulo = d.m; render(); },
+  recForzarMovil: () => { S.recForzarMovil = true; render(); },
   recVista: () => { S.recVista = S.recVista === 'tabla' ? 'camas' : 'tabla'; render(); },
-  recDia: d => { const n = addDays(S.recFecha, Number(d.d)); if (n <= hoyISO()) { S.recFecha = n; render(); } },
+  recDia: d => { const n = addDays(S.recFecha, Number(d.d)); if (n <= hoyISO()) { S.recFecha = n; S.recForzarMovil = false; render(); } },
   recHoy: () => { S.recFecha = hoyISO(); render(); },
   // Al tocar una cama solo se repinta esa cama y el resumen (para no perder la posición en la lista)
   recToggle: (d, el) => {
@@ -1666,9 +1777,9 @@ const ACCIONES = {
     const cnt = document.querySelector(`.rec-tipos [data-k="${d.k}"] .rec-cnt`); if (cnt) cnt.textContent = `${c.hechos}/${c.total}`;
   },
   recTodos: () => {
-    const f = S.recFecha, t = tipoRec(S.recTipo), faltan = ninosDelDia(f).filter(n => !registro(f, n.id)?.[t.k]);
+    const f = S.recFecha, t = tipoRec(S.recTipo), faltan = listaRec(f).filter(n => !registro(f, n.id)?.[t.k]);
     if (!faltan.length) return toast('Ya están todos marcados');
-    confirmar(`Marcar todos: ${t.n.toLowerCase()}`, `Se marcarán los ${faltan.length} que faltan (${esc(fmtFecha(f))}). Luego puedes desmarcar a quien no ${t.k === 'u' ? 'se haya duchado' : 'haya comido'} tocando su cama.`, 'Marcar todos', () => {
+    confirmar(`Marcar todos: ${t.n.toLowerCase()}`, `Se marcarán los ${faltan.length} que faltan (${esc(fmtFecha(f))}). Luego puedes desmarcar a quien no ${t.k === 'u' ? 'se haya duchado' : t.k === 'p' ? 'haya entregado el móvil' : 'haya comido'} tocando su cama.`, 'Marcar todos', () => {
       for (const n of faltan) marcarRec(f, n.id, t.k, true);
       guardar(); render();
     });
