@@ -149,8 +149,23 @@ async function pantallaLogin() {
   $('#login-btn').textContent = creando ? 'Crear cuaderno' : 'Entrar';
   $('#login-error').textContent = '';
   $('#pw1').value = ''; $('#pw2').value = '';
-  $('#pw1').focus();
+  const conHuella = !creando && window.api.huella && await window.api.huella.activa();
+  $('#huella-btn').classList.toggle('hidden', !conHuella);
+  if (conHuella) entrarConHuella(); else $('#pw1').focus();
 }
+
+let huellaEnCurso = false;
+async function entrarConHuella() {
+  if (huellaEnCurso) return;
+  huellaEnCurso = true;
+  $('#login-error').textContent = '';
+  try {
+    const pw = await window.api.huella.desbloquear();
+    if (pw) { $('#pw1').value = pw; $('#login-form').requestSubmit(); }
+    else $('#login-error').textContent = 'No se ha podido usar la huella. Prueba otra vez o escribe la contraseña.';
+  } finally { huellaEnCurso = false; }
+}
+$('#huella-btn').addEventListener('click', entrarConHuella);
 
 $('#login-form').addEventListener('submit', async e => {
   e.preventDefault();
@@ -214,10 +229,11 @@ function irANino(id, tab = 'diario') { S.view = 'nino'; S.childId = id; S.tab = 
 function render() {
   document.querySelectorAll('.nav').forEach(b => b.classList.toggle('active', b.dataset.nav === (S.view === 'nino' ? 'ninos' : S.view)));
   const v = $('#view');
-  const vistas = { inicio: vInicio, ninos: vNinos, nino: vNino, agenda: vAgenda, ajustes: vAjustes };
+  const vistas = { inicio: vInicio, ninos: vNinos, nino: vNino, agenda: vAgenda, ayuda: vAyuda, ajustes: vAjustes };
   v.innerHTML = (vistas[S.view] || vInicio)();
   if (S.view === 'nino') montarNino();
   if (S.view === 'ninos') montarNinos();
+  if (S.view === 'ajustes') pintarHuella();
 }
 
 // ======================= Vista: Inicio =======================
@@ -249,6 +265,16 @@ function vInicio() {
       <button class="btn primary" data-action="notaRapida">+ Nota rápida</button>
     </div>
   </div>
+  ${!D.ninos.length ? `<div class="card bienvenida">
+    <h2>👋 Primeros pasos</h2>
+    <p class="muted">El cuaderno está vacío. Puedes empezar así:</p>
+    <div class="row">
+      <button class="btn primary" data-action="nuevoNino">+ Crear la primera ficha</button>
+      <button class="btn" data-action="pegarTeams">📋 Pegar desde Teams</button>
+      <button class="btn" data-action="ejemplo">👀 Ver un niño de ejemplo</button>
+      <button class="btn" data-nav="ayuda">? Ayuda</button>
+    </div>
+  </div>` : ''}
   <div class="stats">
     <div class="stat"><b>${activos.length}</b><span>niños activos</span></div>
     <div class="stat ${atrasados.length ? 'alert' : ''}"><b>${proximos.length}</b><span>citas y tareas de la agenda (7 días)${atrasados.length ? ` · ${atrasados.length} sin hacer de días pasados` : ''}</span></div>
@@ -290,7 +316,7 @@ function vNinos() {
   return `
   <div class="view-head">
     <h1>Niños</h1>
-    <div class="actions"><button class="btn primary" data-action="nuevoNino">+ Nuevo niño</button></div>
+    <div class="actions"><button class="btn" data-action="pegarTeams">📋 Pegar desde Teams</button><button class="btn primary" data-action="nuevoNino">+ Nuevo niño</button></div>
   </div>
   <div class="toolbar">
     <input id="buscar" type="search" placeholder="Buscar por nombre, código o país…" value="${esc(S.busqueda)}">
@@ -449,6 +475,7 @@ function tDiario(n) {
 function montarFormNota(n) {
   const root = $('#nueva-nota');
   activarFormNota(root);
+  aplicarAyudas(root, AYUDA_NOTA);
   $('#guardar-nota').addEventListener('click', () => {
     const v = leerFormNota(root);
     if (!v.texto && !v.animo) { toast('Escribe algo o elige un estado de ánimo'); return; }
@@ -632,6 +659,214 @@ function vAgenda() {
   ${listaRecordatorios(D.recordatorios)}`;
 }
 
+// ======================= Pegar ficha de ingreso desde Teams =======================
+// Entiende textos tipo: «nombre: adam atlantida, fecha nacimiento: 05/09/2012, lugar de nacimiento: fes,
+// fecha de entrada: 01/12/2026, documentación: pasaporte, reseñado: si, ubicación: 54a». Varios niños = varios «nombre:».
+const sinTildes = s => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+function claveCampo(etq) {
+  const e = sinTildes(etq).replace(/[^a-z ]/g, ' ').replace(/\s+/g, ' ').trim();
+  if (/lugar( de)? nac|nacid[oa] en|ciudad|procedencia/.test(e)) return 'lugarNacimiento';
+  if (/(f|fecha|fec)( de)? ?nac|nacimiento|f nac/.test(e)) return 'fechaNacimiento';
+  if (/(f|fecha|fec)( de)? ?(entrada|ingreso|llegada)|^entrada$|^ingreso$|^llegada$/.test(e)) return 'fechaLlegada';
+  if (/document/.test(e)) return 'documentacion';
+  if (/resen/.test(e)) return 'resenado';
+  if (/ubicacion|^cama$|^litera$|habitacion/.test(e)) return 'ubicacion';
+  if (/nacionalidad|^pais$/.test(e)) return 'pais';
+  if (/^(nombre|nombre y apellidos|nombre completo|menor)$/.test(e)) return 'nombre';
+  return null;
+}
+function fechaDeTexto(s) {
+  const m = /(\d{1,2})\s*[\/\-.]\s*(\d{1,2})\s*[\/\-.]\s*(\d{2,4})/.exec(s || '');
+  if (!m) return '';
+  let [, d, mes, a] = m; if (a.length === 2) a = (Number(a) > 40 ? '19' : '20') + a;
+  if (Number(mes) > 12 || Number(d) > 31) return '';
+  return `${a}-${mes.padStart(2, '0')}-${d.padStart(2, '0')}`;
+}
+const capitalizar = s => s.toLowerCase().replace(/(^|[\s\-'])\p{L}/gu, c => c.toUpperCase());
+function leerTeams(texto) {
+  const re = /([A-Za-zÁÉÍÓÚÜáéíóúüÑñ.][A-Za-zÁÉÍÓÚÜáéíóúüÑñ. ]{1,30}?)\s*[:=]\s*/g;
+  const marcas = [];
+  let m;
+  // Si no hay coma entre campos («nombre: adam atlantida fecha nacimiento: …») la etiqueta capturada
+  // arrastra palabras del valor anterior: se quitan las del principio que no son de etiqueta.
+  const VOCAB = new Set('nombre y apellidos completo fecha f fec de del nacimiento nac lugar entrada ingreso llegada documentacion documentos documento resenado resenada resena ubicacion cama litera habitacion pais nacionalidad menor ciudad procedencia nacido nacida en'.split(' '));
+  while ((m = re.exec(texto))) {
+    const palabras = m[1].trim().split(/\s+/);
+    let i = 0;
+    while (i < palabras.length - 1 && !VOCAB.has(sinTildes(palabras[i]).replace(/\./g, ''))) i++;
+    const etq = palabras.slice(i).join(' '), k = claveCampo(etq);
+    if (k) marcas.push({ k, desde: m.index + m[0].length, inicio: m.index + m[0].indexOf(palabras[i]) });
+  }
+  const fichas = [];
+  let actual = null;
+  marcas.forEach((mk, i) => {
+    const fin = i + 1 < marcas.length ? marcas[i + 1].inicio : texto.length;
+    const valor = texto.slice(mk.desde, fin).split(/\r?\n/)[0].replace(/[\s,;·|]+$/, '').trim();
+    if (mk.k === 'nombre' || !actual) { actual = {}; fichas.push(actual); }
+    if (valor && !(mk.k in actual)) actual[mk.k] = valor;
+  });
+  return fichas.filter(f => f.nombre || f.fechaNacimiento || f.ubicacion).map(f => {
+    const n = { id: uid(), contactos: [], documentos: [], objetivos: [] };
+    if (f.nombre) n.nombre = capitalizar(f.nombre);
+    if (f.fechaNacimiento) n.fechaNacimiento = fechaDeTexto(f.fechaNacimiento);
+    if (f.fechaLlegada) n.fechaLlegada = fechaDeTexto(f.fechaLlegada);
+    if (f.lugarNacimiento) {
+      const [lugar, pais] = f.lugarNacimiento.split(/\s*[,(]\s*/);
+      n.lugarNacimiento = capitalizar(lugar);
+      if (pais) n.pais = capitalizar(pais.replace(/\)$/, ''));
+    }
+    if (f.pais) n.pais = capitalizar(f.pais);
+    if (!n.pais && n.lugarNacimiento && LUGARES.some(l => sinTildes(l).startsWith(sinTildes(n.lugarNacimiento)))) n.pais = 'Marruecos';
+    if (f.ubicacion) n.ubicacion = f.ubicacion.toUpperCase().replace(/\s+/g, '');
+    if (f.resenado) {
+      const r = sinTildes(f.resenado);
+      n.resenado = /^(si|s|x|ok|hecho|yes)\b/.test(r) ? 'Sí' : /^no\b/.test(r) ? 'No' : /pend/.test(r) ? 'Pendiente' : '';
+      const fr = fechaDeTexto(f.resenado); if (fr) { n.fechaResena = fr; n.resenado ||= 'Sí'; }
+    }
+    if (f.documentacion && !/^(no|ninguna?|sin\b|nada|-)/.test(sinTildes(f.documentacion))) {
+      n.documentos = f.documentacion.split(/\s*(?:,|;|\by\b|\+)\s*/).filter(Boolean).map(p => {
+        const s = sinTildes(p);
+        const tipo = /pasaporte/.test(s) ? 'Pasaporte' : /\bnie\b|\btie\b|residencia/.test(s) ? 'NIE / TIE'
+          : /tarjeta sanitaria|sip|cip/.test(s) ? 'Tarjeta sanitaria' : /empadron/.test(s) ? 'Empadronamiento'
+          : /cedula/.test(s) ? 'Cédula de inscripción' : 'Otro';
+        return { tipo, nota: tipo === 'Otro' ? p : '', caducidad: '' };
+      });
+    }
+    return n;
+  });
+}
+function abrirPegarTeams() {
+  let fichas = [];
+  const existe = n => n.nombre && D.ninos.some(x => sinTildes(x.nombre || '') === sinTildes(n.nombre));
+  const pintar = dlg => {
+    const v = dlg.querySelector('#teams-vista');
+    if (!fichas.length) { v.innerHTML = '<p class="muted">Cuando pegues el texto, aquí verás lo que la app ha entendido.</p>'; return; }
+    v.innerHTML = fichas.map(n => `<div class="card" style="padding:12px 14px;margin-top:10px">
+      <strong>${esc(n.nombre || '(sin nombre)')}</strong> ${existe(n) ? '<span class="chip amber">Ya existe: no se creará</span>' : '<span class="chip teal">Nueva ficha</span>'}
+      <dl style="margin-top:8px">${[['Fecha de nacimiento', fmtNum(n.fechaNacimiento)], ['Lugar de nacimiento', [n.lugarNacimiento, n.pais].filter(Boolean).join(', ')],
+        ['Fecha de entrada', fmtNum(n.fechaLlegada)], ['Documentación', textoDocs(n)], ['Reseñado', textoResena(n)], ['Ubicación (cama)', textoCama(n.ubicacion)]]
+        .map(([k, x]) => `<dt>${k}</dt><dd>${x ? esc(x) : '<span class="muted">—</span>'}</dd>`).join('')}</dl></div>`).join('');
+  };
+  modal({
+    titulo: '📋 Pegar desde Teams', ok: 'Crear fichas',
+    cuerpo: `<p class="muted" style="margin-top:0">En Teams, copia el mensaje con los datos de ingreso y pégalo aquí. Revisa lo que ha entendido antes de crear. Después podrás corregir cualquier dato en «Editar ficha».</p>
+      <textarea id="teams-texto" style="min-height:120px" placeholder="nombre: adam atlantida, fecha nacimiento: 05/09/2012, lugar de nacimiento: fez, fecha de entrada: 01/12/2026, documentación: sin documentación, reseñado: pendiente, ubicación: 54a"></textarea>
+      <div id="teams-vista"></div>`,
+    alAbrir: dlg => {
+      const ta = dlg.querySelector('#teams-texto');
+      ta.addEventListener('input', () => { fichas = leerTeams(ta.value); pintar(dlg); });
+      pintar(dlg);
+    },
+    alAceptar: () => {
+      const nuevas = fichas.filter(n => !existe(n));
+      if (!nuevas.length) { toast(fichas.length ? 'Esos niños ya existen' : 'No se ha encontrado ningún dato. Revisa el texto pegado.'); return false; }
+      for (const n of nuevas) { n.fechaLlegada ||= hoyISO(); D.ninos.push(n); }
+      guardar();
+      toast(nuevas.length === 1 ? 'Ficha creada' : `${nuevas.length} fichas creadas`);
+      if (nuevas.length === 1) irANino(nuevas[0].id, 'ficha'); else { S.view = 'ninos'; render(); }
+    },
+  });
+}
+
+// ======================= Niño de ejemplo (inventado) =======================
+function crearEjemplo() {
+  const hoy = hoyISO(), id = uid();
+  D.ninos.push({
+    id, ejemplo: true, nombre: 'Youssef (EJEMPLO)', codigo: 'EJEMPLO',
+    fechaNacimiento: addDays(hoy, -Math.round(11.5 * 365)), lugarNacimiento: 'Tánger', pais: 'Marruecos',
+    fechaLlegada: addDays(hoy, -20), ubicacion: '99A', resenado: 'Sí', fechaResena: addDays(hoy, -18),
+    idiomas: 'Darija, algo de francés', nivelEspanol: 'A1 – Inicial', colegio: 'CEIP Ejemplo · 5º Primaria',
+    dieta: 'Halal', salud: 'Revisión del pediatra pendiente. Le cuesta dormir los primeros días.',
+    contactos: [{ rol: 'Trabajador/a social', nombre: 'Laura (ejemplo)', telefono: '600 000 000' }],
+    documentos: [{ tipo: 'Pasaporte', caducidad: addDays(hoy, 30), nota: 'copia en el expediente' }],
+    objetivos: [
+      { id: uid(), area: 'Idioma', texto: 'Presentarse en español (nombre, edad, de dónde es)', progreso: 60, cumplido: false, notas: 'Practicar 5 minutos cada tarde.' },
+      { id: uid(), area: 'Autonomía', texto: 'Hacer la cama cada mañana', progreso: 100, cumplido: true, fechaCumplido: addDays(hoy, -3) },
+    ],
+    observaciones: 'Ficha de EJEMPLO, inventada, para ver cómo funciona la app. Bórrala cuando quieras (pestaña Ficha → «Borrar ficha y notas»).',
+  });
+  const notas = [
+    [-19, 2, ['Emocional'], 'Primer día. Muy callado, no ha querido cenar. Ha dormido con la luz encendida.', false],
+    [-17, 3, ['Idioma'], 'Ha aprendido a decir «hola», «gracias» y su nombre en español.', false],
+    [-15, 2, ['Convivencia'], 'Discusión con un compañero por el balón. Se ha resuelto hablando con los dos; se han dado la mano.', true],
+    [-12, 4, ['Ocio', 'Convivencia'], 'Ha jugado al fútbol con el grupo, muy participativo.', false],
+    [-9, 3, ['Escuela'], 'Primer día de colegio. Nervioso por la mañana, contento a la vuelta.', false],
+    [-6, 4, ['Logro', 'Autonomía'], 'Ya hace la cama solo todas las mañanas.', false],
+    [-3, 5, ['Familia', 'Emocional'], 'Ha podido hablar por videollamada con su madre. Muy contento el resto del día.', false],
+    [-1, 4, ['Idioma', 'Escuela'], 'En clase de español ha aprendido los colores y los números hasta 20.', false],
+  ];
+  for (const [d, animo, etiquetas, texto, incidencia] of notas)
+    D.notas.push({ id: uid(), ninoId: id, fecha: addDays(hoy, d), animo, etiquetas: etiquetas.filter(e => ETIQUETAS.includes(e)), texto, incidencia, creado: new Date().toISOString() });
+  D.recordatorios.push({ id: uid(), ninoId: id, titulo: 'Cita pediatra (ejemplo)', fecha: addDays(hoy, 2), hora: '10:30', nota: 'Llevar la tarjeta sanitaria', hecho: false });
+  guardar();
+  toast('Niño de ejemplo creado');
+  irANino(id, 'ficha');
+}
+
+// ======================= Vista: Ayuda =======================
+function vAyuda() {
+  const s = (titulo, html, abierto) => `<details class="ayuda" ${abierto ? 'open' : ''}><summary>${titulo}</summary><div class="ayuda-body">${html}</div></details>`;
+  const t = filas => `<table class="simple">${filas.map(([c, q, e]) => `<tr><td><strong>${c}</strong></td><td>${q}${e ? `<br><span class="muted">Ej.: ${e}</span>` : ''}</td></tr>`).join('')}</table>`;
+  return `
+  <div class="view-head"><div><h1>Ayuda</h1><p class="muted" style="margin:4px 0 0">Para qué sirve cada parte y cómo sacarle partido.</p></div>
+    <div class="actions"><button class="btn primary" data-action="ejemplo">👀 Crear un niño de ejemplo</button></div></div>
+  <div class="card" style="max-width:820px">
+  ${s('🚀 Primeros pasos', `<ol>
+      <li>En <strong>Ajustes</strong>, escribe tu nombre y el del centro (salen en los informes).</li>
+      <li>En <strong>Niños</strong>, pulsa <strong>«+ Nuevo niño»</strong> y rellena los datos de ingreso. O usa <strong>«📋 Pegar desde Teams»</strong> para rellenarlos solos.</li>
+      <li>Cada día, en el <strong>Diario</strong> de cada niño, escribe una nota corta y elige una carita.</li>
+      <li>Apunta citas y trámites en la <strong>Agenda</strong>.</li>
+      <li>Cuando te pidan un informe, pulsa <strong>«📄 Informe PDF»</strong> en su ficha.</li>
+    </ol><p>¿Quieres ver cómo queda todo antes de empezar? Pulsa <strong>«Crear un niño de ejemplo»</strong> (es inventado y lo puedes borrar después).</p>`, true)}
+  ${s('🧒 La ficha del niño: qué va en cada campo', t([
+      ['Nombre', 'Nombre y apellidos del ingreso.', 'Adam Atlantida'],
+      ['Fecha de nacimiento', 'La de su documentación. La edad se calcula sola.', '05/09/2012'],
+      ['Lugar de nacimiento', 'Ciudad y país.', 'Fez, Marruecos'],
+      ['Fecha de entrada', 'El día que entró en el centro.', '01/12/2026'],
+      ['Documentación', 'Cada documento con su caducidad. La app avisa 45 días antes de que caduque. Vacío = «Sin documentación».', 'Pasaporte · caduca 31/05/2027'],
+      ['Reseñado', 'Si ya tiene hecha la reseña policial. Si está pendiente, sale un aviso en su ficha.', 'Sí (12/12/2026)'],
+      ['Ubicación (cama)', 'Número de litera + letra. A = arriba, B = abajo.', '54A'],
+      ['Foto', 'En el móvil, «📷 Hacer foto» abre la cámara. Sale debajo de los datos de ingreso y en el informe.', ''],
+      ['Código', 'Nº de expediente, o un código si prefieres no poner el nombre.', 'EXP-014'],
+      ['Idiomas / nivel de español', 'Lo que habla y cuánto español entiende.', 'Darija, francés · A1'],
+      ['Alergias, medicación, dieta', 'Lo importante para su cuidado. Las alergias salen en rojo.', 'Frutos secos · Halal'],
+      ['Contactos', 'Tutor/a legal, trabajador/a social, colegio…', 'Trabajadora social · 600 000 000'],
+      ['Observaciones', 'Lo que ayuda a conocerle.', 'Le encanta el fútbol; se calma dibujando'],
+    ]))}
+  ${s('📓 Diario y estado de ánimo', `<p>Una nota por día y niño basta. Escribe <strong>hechos concretos</strong> (qué pasó, cuándo, con quién, cómo se resolvió), no opiniones.</p>
+      <p class="muted">Ej.: «En la comida se negó a sentarse; tras hablar con él 5 minutos se sentó y comió bien.»</p>
+      <ul><li><strong>Carita:</strong> cómo le has visto en general. Con ellas se dibuja el gráfico de la pestaña <strong>Ánimo</strong>.</li>
+      <li><strong>Etiquetas:</strong> para filtrar el historial y para el resumen del informe.</li>
+      <li><strong>Incidencia:</strong> márcala si hay que comunicarlo (peleas, fugas, autolesiones, salud…). Sale en rojo y se cuenta en Inicio.</li>
+      <li><strong>Nota rápida</strong> (en Inicio): para escribir sin entrar en la ficha.</li></ul>`)}
+  ${s('🎯 Objetivos', `<p>Metas concretas que se puedan comprobar, con una barra de progreso. Cuando lo consiga, pulsa ✓ y pasa a «Conseguidos».</p>
+      <p class="muted">Ej.: Idioma — «Pedir las cosas en español en el comedor» · Autonomía — «Ducharse solo cada día» · Escuela — «Ir a clase toda la semana».</p>`)}
+  ${s('📅 Agenda', `<p>Citas y trámites, de un niño o generales. Los de los próximos 7 días salen en Inicio; los atrasados, en rojo.</p>
+      <p class="muted">Ej.: Cita pediatra · Renovar NIE · Reunión con el colegio · Juzgado.</p>`)}
+  ${s('🛏 Camas y literas', `<p>Cada litera tiene un número y dos camas: <strong>A arriba</strong> y <strong>B abajo</strong> (54A, 54B). En <strong>Niños → «🛏 Por cama»</strong> los ves agrupados por litera, con las camas libres. Si pones una cama ya ocupada, la app avisa.</p>`)}
+  ${s('📋 Pegar desde Teams', `<p>Si el ingreso llega como mensaje de Teams:</p><ol>
+      <li>En Teams, mantén pulsado el mensaje (o selecciona el texto) y <strong>copia</strong>.</li>
+      <li>En la app: <strong>Niños → «📋 Pegar desde Teams»</strong> y pega.</li>
+      <li>Revisa lo que ha entendido y pulsa <strong>Crear</strong>. Si hay varios niños en el texto, crea una ficha para cada uno.</li>
+      <li>La foto: guárdala desde Teams y añádela en «Editar ficha» → «Elegir de la galería».</li></ol>
+      <p class="muted">Entiende textos como: «nombre: Adam Atlantida, fecha nacimiento: 05/09/2012, lugar de nacimiento: Fez, ubicación: 54A».</p>`)}
+  ${s('📄 Informes', `<p>En la ficha, <strong>«📄 Informe PDF»</strong>: elige las fechas y qué incluir. Puedes añadir una valoración final. ${window.api.esWeb ? 'En el móvil se abre el informe y eliges <strong>«Guardar como PDF»</strong>.' : 'Se guarda donde elijas y se abre solo.'}</p>`)}
+  ${s('🔒 Seguridad, huella y copias', `<ul>
+      <li>Todo se guarda <strong>cifrado y solo en este dispositivo</strong>. No se envía nada a internet.</li>
+      <li><strong>Si olvidas la contraseña, no se pueden recuperar los datos.</strong> Apúntala en un sitio seguro.</li>
+      <li>Se bloquea sola tras unos minutos sin usarla (se cambia en Ajustes).</li>
+      <li>En el móvil puedes activar la <strong>huella</strong> en Ajustes → Seguridad.</li>
+      <li>Guarda una <strong>copia</strong> a menudo (Ajustes → «Guardar copia»), sobre todo en el móvil: si se borran los datos de Chrome, se pierde lo que hay en él.</li>
+      <li>Para pasar datos entre el ordenador y el móvil: «Guardar copia» en uno → pasa el archivo → «Abrir una copia…» → <strong>Combinar</strong> en el otro.</li></ul>`)}
+  ${s('❓ Preguntas frecuentes', `
+      <p><strong>Un niño se ha ido del centro.</strong> En su ficha → pestaña Ficha → «Registrar salida». Pasa a «Han salido» y no se borra nada.</p>
+      <p><strong>¿Puedo borrar a un niño?</strong> Sí, en su ficha. Antes, saca un informe PDF si lo puedes necesitar.</p>
+      <p><strong>No quiero poner nombres.</strong> Deja el nombre vacío y usa solo el código.</p>
+      <p><strong>Ya me sé los campos.</strong> Oculta estas ayudas en Ajustes.</p>
+      <p><strong>He cambiado de móvil.</strong> Guarda una copia en el viejo, pásala al nuevo, instala la app y usa «Abrir una copia…» → «Sustituir todo».</p>`)}
+  </div>`;
+}
+
 // ======================= Vista: Ajustes =======================
 function vAjustes() {
   const a = D.ajustes;
@@ -644,13 +879,15 @@ function vAjustes() {
       <div class="field"><label>Centro / recurso</label><input id="aj-centro" value="${esc(a.centro)}"></div>
     </div>
     <div class="field" style="max-width:340px"><label>Bloquear automáticamente tras</label>
-      <select id="aj-bloqueo">${[[5, '5 minutos'], [10, '10 minutos'], [20, '20 minutos'], [30, '30 minutos'], [0, 'Nunca (no recomendado)']].map(([v, t]) => `<option value="${v}" ${Number(a.bloqueoMin) === v ? 'selected' : ''}>${t} sin usar</option>`).join('')}</select>
+      <select id="aj-bloqueo">${[[2, '2 minutos'], [3, '3 minutos'], [5, '5 minutos'], [10, '10 minutos'], [20, '20 minutos'], [30, '30 minutos'], [0, 'Nunca (no recomendado)']].map(([v, t]) => `<option value="${v}" ${Number(a.bloqueoMin) === v ? 'selected' : ''}>${t} sin usar</option>`).join('')}</select>
     </div>
+    <label class="check"><input type="checkbox" id="aj-ayudas" ${a.ayudas !== false ? 'checked' : ''}> Mostrar ayudas y ejemplos debajo de cada campo</label>
   </div>
   <div class="card" style="max-width:720px">
     <div class="card-title"><h2>Seguridad</h2></div>
     <p class="muted" style="margin-top:0">Los datos están cifrados (AES‑256) con tu contraseña. Sin ella no se pueden abrir.</p>
     <button class="btn" data-action="cambiarPw">Cambiar contraseña</button>
+    ${window.api.huella ? `<div class="section-label" style="margin-top:18px">Desbloqueo con huella</div><div id="huella-estado" class="muted">Comprobando…</div>` : ''}
   </div>
   <div class="card" style="max-width:720px">
     <div class="card-title"><h2>Copias de seguridad</h2></div>
@@ -677,10 +914,74 @@ document.addEventListener('change', e => {
   if (id === 'aj-edu') { D.ajustes.educadora = e.target.value.trim(); guardar(); }
   if (id === 'aj-centro') { D.ajustes.centro = e.target.value.trim(); guardar(); }
   if (id === 'aj-bloqueo') { D.ajustes.bloqueoMin = Number(e.target.value); guardar(); }
+  if (id === 'aj-ayudas') { D.ajustes.ayudas = e.target.checked; guardar(); toast(e.target.checked ? 'Ayudas activadas' : 'Ayudas ocultas'); }
 });
 
+// Estado de la huella en Ajustes (solo versión móvil)
+async function pintarHuella() {
+  const el = $('#huella-estado'); if (!el) return;
+  const h = window.api.huella;
+  if (!(await h.disponible())) {
+    el.innerHTML = 'Este dispositivo no tiene huella ni desbloqueo biométrico disponible para el navegador.';
+  } else if (await h.activa()) {
+    el.innerHTML = `<p style="margin:0 0 8px">✅ Activado: puedes entrar con tu huella. La contraseña sigue valiendo.</p><button class="btn" data-action="huellaOff">Desactivar huella</button>`;
+  } else {
+    el.innerHTML = `<p style="margin:0 0 8px">Entra con tu huella en vez de escribir la contraseña. Los datos siguen igual de cifrados.</p><button class="btn primary" data-action="huellaOn">👆 Activar huella</button>`;
+  }
+}
+
 // ======================= Modal =======================
-function modal({ titulo, cuerpo, ok = 'Guardar', peligro = false, alAbrir, alAceptar }) {
+// ======================= Ayudas en los formularios =======================
+// Clave = name del campo (o selector CSS si empieza por . o #). Se muestran debajo del campo.
+const AYUDA_NINO = {
+  nombre: 'Nombre y apellidos como figuran en el ingreso. Ej.: Adam Atlantida',
+  fechaNacimiento: 'La que consta en la documentación o en el ingreso. Ej.: 05/09/2012. La edad se calcula sola.',
+  lugarNacimiento: 'Ciudad o pueblo donde nació. Ej.: Fez',
+  pais: 'Ej.: Marruecos',
+  fechaLlegada: 'Día en que entró en el centro. Ej.: 01/12/2026',
+  ubicacion: 'Cama asignada: número de la litera + letra. A = arriba, B = abajo. Ej.: 54A',
+  resenado: 'Si ya tiene hecha la reseña policial (registro con huellas y foto). «Pendiente» = todavía no.',
+  fechaResena: 'Solo si está reseñado.',
+  '#add-doc': 'Pasaporte, NIE, tarjeta sanitaria… con su fecha de caducidad: la app avisa 45 días antes. Si no tiene ninguno, déjalo vacío.',
+  codigo: 'Nº de expediente, o un código propio si prefieres no usar el nombre. Ej.: EXP-014',
+  edadEstimada: 'Solo si no se conoce la fecha de nacimiento. Ej.: 11',
+  colegio: 'Ej.: CEIP Ejemplo · 5º Primaria',
+  idiomas: 'Ej.: Darija, tamazight, francés',
+  nivelEspanol: 'A1 = palabras sueltas · A2 = frases sencillas · B1 = se defiende en una conversación',
+  alergias: 'Ej.: Frutos secos, penicilina. Sale en rojo arriba de su ficha.',
+  medicacion: 'Medicamento y pauta. Ej.: Ventolín si tiene tos, según el pediatra',
+  dieta: 'Ej.: Halal, sin cerdo, hace Ramadán',
+  salud: 'Vacunas, revisiones pendientes, problemas de sueño…',
+  '#add-contacto': 'Tutor/a legal, trabajador/a social, colegio, abogado/a… con su teléfono o email.',
+  observaciones: 'Lo que ayuda a conocerle: gustos, qué le calma, aficiones. Ej.: Le encanta el fútbol; se calma dibujando.',
+};
+const AYUDA_NOTA = {
+  '.moods': 'Cómo le has visto en general. Con esto se dibuja su gráfico de ánimo.',
+  '.tagpick': 'Elige uno o varios temas. Sirven para filtrar el diario y salen en el resumen del informe.',
+  texto: 'Hechos concretos: qué pasó, cuándo, con quién y cómo se resolvió. Ej.: «En la comida se negó a sentarse; tras hablar con él 5 minutos se sentó y comió bien.»',
+  incidencia: 'Márcalo si hay que comunicarlo a coordinación: peleas, fugas, autolesiones, problemas de salud…',
+};
+const AYUDA_REC = {
+  titulo: 'Ej.: Cita pediatra, renovar NIE, reunión con el colegio, juzgado.',
+  ninoId: '«General» si no es de un niño concreto (reunión de equipo…).',
+  nota: 'Ej.: Llevar la tarjeta sanitaria. Centro de salud del barrio.',
+};
+const AYUDA_OBJ = {
+  area: 'El tipo de objetivo, para agruparlos.',
+  texto: 'Algo concreto que se pueda comprobar. Ej.: «Pedir las cosas en español en el comedor», «Ducharse solo cada día».',
+  notas: 'Cómo lo vais a trabajar. Ej.: Repasar 5 palabras al día con pictogramas.',
+};
+function aplicarAyudas(root, mapa) {
+  if (!mapa || D?.ajustes?.ayudas === false) return;
+  for (const [k, txt] of Object.entries(mapa)) {
+    const el = root.querySelector(/^[.#]/.test(k) ? k : `[name="${k}"]`);
+    if (!el) continue;
+    const ancla = el.closest('label.check') || el;
+    ancla.insertAdjacentHTML('afterend', `<small class="hint">${esc(txt)}</small>`);
+  }
+}
+
+function modal({ titulo, cuerpo, ok = 'Guardar', peligro = false, alAbrir, alAceptar, ayudas }) {
   const dlg = $('#modal');
   dlg.innerHTML = `
     <form method="dialog" id="modal-form">
@@ -695,6 +996,7 @@ function modal({ titulo, cuerpo, ok = 'Guardar', peligro = false, alAbrir, alAce
     if (r !== false) dlg.close();
   });
   dlg.showModal();
+  aplicarAyudas(dlg, ayudas);
   alAbrir?.(dlg);
   dlg.querySelector('input:not([type=hidden]):not([type=file]), textarea, select')?.focus();
 }
@@ -735,7 +1037,6 @@ function formNinoHTML(n) {
   <label>Documentación</label>
   <div class="list-edit" id="documentos">${n.documentos.map(d => filaDoc(d)).join('')}</div>
   <button type="button" class="btn small" id="add-doc">+ Añadir documento</button>
-  <span class="muted tiny">&nbsp;Si no tiene ninguno, déjalo vacío (saldrá «Sin documentación»).</span>
   <datalist id="lugares">${LUGARES.map(p => `<option value="${p}">`).join('')}</datalist>
   <datalist id="paises">${['Marruecos', 'Argelia', 'Guinea', 'Mali', 'Senegal', 'Costa de Marfil', 'Gambia', 'Camerún', 'Sudán', 'Siria'].map(p => `<option value="${p}">`).join('')}</datalist>
   <div class="section-label">Otros datos</div>
@@ -799,7 +1100,7 @@ function abrirFormNino(existente) {
   const n = existente ? structuredClone(existente) : { id: uid(), contactos: [], documentos: [], objetivos: [] };
   let avisoCama = null;
   modal({
-    titulo: existente ? 'Editar ficha' : 'Nuevo niño',
+    titulo: existente ? 'Editar ficha' : 'Nuevo niño', ayudas: AYUDA_NINO,
     cuerpo: formNinoHTML(n),
     alAbrir: dlg => {
       dlg.querySelectorAll('.foto-in').forEach(inp => inp.addEventListener('change', async e => {
@@ -840,7 +1141,7 @@ function abrirFormRecordatorio(r) {
   const x = r || { fecha: hoyISO(), ninoId: S.view === 'nino' ? S.childId : '' };
   const activos = D.ninos.filter(n => !n.baja || n.id === x.ninoId).sort((a, b) => nombreNino(a).localeCompare(nombreNino(b), 'es'));
   modal({
-    titulo: r ? 'Editar recordatorio' : 'Nuevo recordatorio',
+    titulo: r ? 'Editar recordatorio' : 'Nuevo recordatorio', ayudas: AYUDA_REC,
     cuerpo: `
       <div class="field"><label>¿Qué hay que hacer?</label><input name="titulo" value="${esc(x.titulo)}" placeholder="Cita pediatra, renovar NIE, reunión con el colegio…" required></div>
       <div class="grid3">
@@ -863,7 +1164,7 @@ function abrirFormRecordatorio(r) {
 function abrirFormObjetivo(n, o) {
   const x = o || { area: 'Idioma', progreso: 0 };
   modal({
-    titulo: o ? 'Editar objetivo' : 'Nuevo objetivo',
+    titulo: o ? 'Editar objetivo' : 'Nuevo objetivo', ayudas: AYUDA_OBJ,
     cuerpo: `
       <div class="grid2" style="grid-template-columns:180px 1fr">
         <div class="field"><label>Área</label><select name="area">${AREAS.map(a => `<option ${a === x.area ? 'selected' : ''}>${a}</option>`).join('')}</select></div>
@@ -987,6 +1288,33 @@ const ACCIONES = {
   tab: d => { S.tab = d.tab; S.filtroEtiqueta = ''; render(); },
   filtroNinos: d => { S.filtroNinos = d.f; render(); },
   ordenNinos: d => { S.ordenNinos = d.o; render(); },
+  pegarTeams: () => abrirPegarTeams(),
+  huellaOn: () => modal({
+    titulo: 'Activar huella', ok: 'Activar',
+    cuerpo: `<p style="margin-top:0">Escribe tu contraseña una vez. Después el móvil te pedirá la huella (puede pedirla dos veces).</p>
+      <div class="field"><label>Contraseña</label><input type="password" name="pw"></div><p class="error" id="h-err"></p>`,
+    alAceptar: async dlg => {
+      const err = dlg.querySelector('#h-err');
+      err.textContent = 'Esperando a la huella…';
+      const r = await window.api.huella.activar(dlg.querySelector('[name=pw]').value);
+      if (!r.ok) {
+        err.textContent = r.error === 'noprf'
+          ? 'Este móvil o esta versión de Chrome no permite usar la huella para proteger datos. Actualiza Chrome y los «Servicios de Google Play» y vuelve a probar.'
+          : r.error;
+        return false;
+      }
+      toast('Huella activada 👆');
+      pintarHuella();
+    },
+  }),
+  huellaOff: () => confirmar('Desactivar huella', 'Para entrar tendrás que escribir la contraseña.', 'Desactivar', async () => {
+    await window.api.huella.desactivar(); toast('Huella desactivada'); pintarHuella();
+  }),
+  ejemplo: () => {
+    const ya = D.ninos.find(n => n.ejemplo);
+    if (ya) { toast('Ya tienes un niño de ejemplo'); irANino(ya.id, 'ficha'); return; }
+    crearEjemplo();
+  },
   rangoAnimo: d => { S.rangoAnimo = Number(d.d); montarNino(); },
   verHechos: () => { S.verHechos = !S.verHechos; render(); },
   nuevoNino: () => abrirFormNino(),
@@ -997,7 +1325,7 @@ const ACCIONES = {
     const activos = D.ninos.filter(n => !n.baja).sort((a, b) => nombreNino(a).localeCompare(nombreNino(b), 'es'));
     if (!activos.length) { toast('Primero crea la ficha de un niño'); return; }
     modal({
-      titulo: 'Nota rápida',
+      titulo: 'Nota rápida', ayudas: AYUDA_NOTA,
       cuerpo: `<div class="field"><label>Niño</label><select name="ninoId">${activos.map(n => `<option value="${n.id}">${esc(nombreNino(n))}</option>`).join('')}</select></div>${formNotaHTML()}`,
       alAbrir: dlg => activarFormNota(dlg),
       alAceptar: dlg => {
@@ -1011,7 +1339,7 @@ const ACCIONES = {
   editarNota: d => {
     const x = D.notas.find(n => n.id === d.id);
     modal({
-      titulo: 'Editar nota', cuerpo: formNotaHTML(x),
+      titulo: 'Editar nota', ayudas: AYUDA_NOTA, cuerpo: formNotaHTML(x),
       alAbrir: dlg => activarFormNota(dlg),
       alAceptar: dlg => { Object.assign(x, leerFormNota(dlg)); guardar(); render(); },
     });
@@ -1077,7 +1405,8 @@ const ACCIONES = {
       await guardarYa();
       const r = await window.api.changePassword(f.a.value, f.b.value, D);
       if (!r.ok) { err.textContent = r.error; return false; }
-      toast('Contraseña cambiada');
+      toast(r.huellaDesactivada ? 'Contraseña cambiada. Vuelve a activar la huella en Ajustes.' : 'Contraseña cambiada');
+      if (S.view === 'ajustes') pintarHuella();
     },
   }),
   exportar: async () => { await guardarYa(); const r = await window.api.exportBackup(); if (r) toast(window.api.esWeb ? 'Copia guardada en Descargas' : 'Copia guardada'); },

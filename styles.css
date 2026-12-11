@@ -63,6 +63,9 @@ input:focus, select:focus, textarea:focus, .btn:focus-visible { outline: 2px sol
 textarea { resize: vertical; min-height: 90px; line-height: 1.5; }
 label { display: block; font-size: 12.5px; font-weight: 600; color: var(--muted); margin-bottom: 4px; }
 .field { margin-bottom: 12px; }
+.hint { display: block; font-size: 12px; color: var(--muted); margin: 4px 0 2px; line-height: 1.4; }
+.hint::before { content: 'ⓘ '; color: var(--teal); }
+#add-doc + .hint, #add-contacto + .hint { margin-top: 6px; }
 .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0 14px; }
 .grid3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 0 14px; }
 .check { display: flex; align-items: center; gap: 8px; font-size: 14px; color: var(--ink); font-weight: 500; cursor: pointer; }
@@ -209,6 +212,22 @@ table.simple tr:last-child td { border-bottom: none; }
 .chart { width: 100%; height: auto; display: block; }
 .chart text { font-family: inherit; font-size: 11px; fill: var(--muted); }
 .legend { display: flex; gap: 16px; font-size: 13px; color: var(--muted); margin-top: 8px; flex-wrap: wrap; }
+
+.bienvenida { margin-bottom: 18px; border-color: #bcd6d3; background: linear-gradient(180deg, #f0f7f6, var(--paper)); }
+.bienvenida p { margin: 6px 0 12px; }
+
+/* ---------- Ayuda ---------- */
+details.ayuda { border-bottom: 1px solid var(--line); }
+details.ayuda:last-child { border-bottom: none; }
+details.ayuda summary { cursor: pointer; padding: 13px 4px; font-weight: 650; font-size: 15px; list-style: none; display: flex; justify-content: space-between; }
+details.ayuda summary::-webkit-details-marker { display: none; }
+details.ayuda summary::after { content: '＋'; color: var(--teal); }
+details.ayuda[open] summary::after { content: '－'; }
+.ayuda-body { padding: 0 4px 14px; line-height: 1.55; }
+.ayuda-body ol, .ayuda-body ul { padding-left: 20px; margin: 6px 0; }
+.ayuda-body li { margin-bottom: 4px; }
+.ayuda-body table.simple td:first-child { width: 170px; vertical-align: top; }
+@media (max-width: 640px) { .ayuda-body table.simple td:first-child { width: 110px; } }
 
 /* ---------- Modal ---------- */
 dialog { border: none; border-radius: 16px; padding: 0; width: min(640px, 92vw); box-shadow: 0 20px 60px rgba(0,0,0,.25); background: var(--paper); color: var(--ink); }

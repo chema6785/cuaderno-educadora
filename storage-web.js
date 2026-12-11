@@ -64,6 +64,68 @@
     return { data: JSON.parse(td.decode(plano)), key: k, salt, iter: f.iter };
   }
 
+  // ---------- Huella (WebAuthn + extensión PRF) ----------
+  // La huella desbloquea una «llave de acceso» del móvil que devuelve un secreto (PRF).
+  // Con ese secreto se cifra la contraseña del cuaderno y se guarda aquí. Sin la huella,
+  // lo guardado es ilegible; los datos siguen cifrados con la contraseña como siempre.
+  async function clavePrf(secreto) {
+    const base = await crypto.subtle.importKey('raw', secreto, 'HKDF', false, ['deriveKey']);
+    return crypto.subtle.deriveKey({ name: 'HKDF', hash: 'SHA-256', salt: te.encode('cuaderno-educadora-huella'), info: te.encode('v1') },
+      base, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+  }
+  async function pedirPrf(idCred, entrada) {
+    const a = await navigator.credentials.get({ publicKey: {
+      challenge: crypto.getRandomValues(new Uint8Array(32)),
+      allowCredentials: [{ type: 'public-key', id: idCred }],
+      userVerification: 'required', timeout: 60000,
+      extensions: { prf: { eval: { first: entrada } } },
+    } });
+    return a.getClientExtensionResults().prf?.results?.first || null;
+  }
+  const huella = {
+    disponible: async () => {
+      try { return !!window.PublicKeyCredential && await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable(); }
+      catch (_) { return false; }
+    },
+    activa: async () => !!(await get('huella')),
+    activar: async pw => {
+      try { await descifrar(await get('datos'), pw); } catch (_) { return { ok: false, error: 'La contraseña no es correcta.' }; }
+      const entrada = crypto.getRandomValues(new Uint8Array(32));
+      let cred;
+      try {
+        cred = await navigator.credentials.create({ publicKey: {
+          rp: { name: 'Cuaderno Educadora', id: location.hostname },
+          user: { id: crypto.getRandomValues(new Uint8Array(16)), name: 'cuaderno', displayName: 'Cuaderno Educadora' },
+          challenge: crypto.getRandomValues(new Uint8Array(32)),
+          pubKeyCredParams: [{ type: 'public-key', alg: -7 }, { type: 'public-key', alg: -257 }],
+          authenticatorSelection: { authenticatorAttachment: 'platform', userVerification: 'required', residentKey: 'preferred' },
+          extensions: { prf: { eval: { first: entrada } } }, timeout: 60000,
+        } });
+      } catch (e) { return { ok: false, error: e.name === 'NotAllowedError' ? 'Cancelado.' : 'No se pudo registrar la huella (' + e.name + ').' }; }
+      const ext = cred.getClientExtensionResults();
+      if (ext.prf && ext.prf.enabled === false) return { ok: false, error: 'noprf' };
+      let secreto = ext.prf?.results?.first;
+      try { if (!secreto) secreto = await pedirPrf(cred.rawId, entrada); }
+      catch (e) { return { ok: false, error: e.name === 'NotAllowedError' ? 'Cancelado.' : 'No se pudo comprobar la huella.' }; }
+      if (!secreto) return { ok: false, error: 'noprf' };
+      const iv = crypto.getRandomValues(new Uint8Array(12));
+      const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await clavePrf(secreto), te.encode(pw));
+      await set('huella', { id: b64(cred.rawId), entrada: b64(entrada), iv: b64(iv), ct: b64(ct) });
+      return { ok: true };
+    },
+    // Devuelve la contraseña si la huella es correcta, o null
+    desbloquear: async () => {
+      const h = await get('huella'); if (!h) return null;
+      try {
+        const secreto = await pedirPrf(unb64(h.id), unb64(h.entrada));
+        if (!secreto) return null;
+        const pw = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(h.iv) }, await clavePrf(secreto), unb64(h.ct));
+        return td.decode(pw);
+      } catch (_) { return null; }
+    },
+    desactivar: () => del('huella'),
+  };
+
   let key = null, salt = null;
   const hoy = () => new Date().toISOString().slice(0, 10);
 
@@ -84,6 +146,7 @@
 
   window.api = {
     esWeb: true,
+    huella,
     exists: async () => !!(await get('datos')),
     create: async pw => {
       if (await get('datos')) throw new Error('Ya existe un cuaderno');
@@ -117,7 +180,9 @@
       salt = crypto.getRandomValues(new Uint8Array(16));
       key = await derivar(nuevo, salt, ITER);
       await set('datos', await cifrar(d, key, salt));
-      return { ok: true };
+      const teniaHuella = !!(await get('huella'));
+      if (teniaHuella) await del('huella'); // guardaba la contraseña antigua: hay que volver a activarla
+      return { ok: true, huellaDesactivada: teniaHuella };
     },
     exportBackup: async () => {
       descargar(await get('datos'), `copia-cuaderno-${hoy()}.enc`);
