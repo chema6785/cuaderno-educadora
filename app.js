@@ -168,6 +168,7 @@ function combinar(A, B) {
 let saveTimer = null;
 function guardar() {
   sellar();
+  espejoAvisos();
   $('#save-status').textContent = 'Guardando…';
   clearTimeout(saveTimer);
   saveTimer = setTimeout(async () => {
@@ -230,6 +231,7 @@ $('#login-form').addEventListener('submit', async e => {
     $('#login').classList.add('hidden');
     $('#app').classList.remove('hidden');
     S.view = 'inicio';
+    if (avisoPendiente != null) { abrirDesdeAviso(avisoPendiente); avisoPendiente = null; }
     render();
   } finally { $('#login-btn').disabled = false; $('#login-btn').textContent = textoBtn; }
 });
@@ -242,6 +244,7 @@ function normalizar() {
   D.ajustes ||= {}; D.ajustes.bloqueoMin ??= 10;
   for (const n of D.ninos) { n.contactos ||= []; n.objetivos ||= []; n.documentos ||= []; n.idiomas ||= ''; }
   tomarHuellas();
+  espejoAvisos();
 }
 
 async function bloquear() {
@@ -794,6 +797,137 @@ function tipoPorHora(min = ahoraMin()) {
   return k;
 }
 
+// ======================= Avisos (alarmas del horario y de la agenda) =======================
+// Para que avisen aunque el cuaderno esté bloqueado, se guarda aparte (sin cifrar) SOLO lo
+// necesario: el horario, qué avisar y las HORAS de las citas (nunca títulos ni nombres).
+const AVISOS_DEF = { on: false, antes: 5, comidas: true, duchas: true, moviles: true, otras: false, agenda: true };
+const cfgAvisos = () => ({ ...AVISOS_DEF, ...(D?.ajustes?.avisos || {}) });
+function espejoAvisos() {
+  if (!D) return;
+  try {
+    const hoy = hoyISO(), hasta = addDays(hoy, 7);
+    const citas = D.recordatorios.filter(r => !r.hecho && r.hora && r.fecha >= hoy && r.fecha <= hasta).map(r => ({ f: r.fecha, h: r.hora, id: r.id }));
+    localStorage.setItem('cuaderno-avisos', JSON.stringify({ cfg: cfgAvisos(), horario: horario(), citas }));
+  } catch (_) {}
+}
+function leerEspejo() { try { return JSON.parse(localStorage.getItem('cuaderno-avisos') || 'null'); } catch (_) { return null; } }
+function categoriaDe(txt) {
+  const s = sinTildes(txt);
+  if (/desayun/.test(s)) return { cat: 'comidas', k: 'd' };
+  if (/comida|almuerz/.test(s)) return { cat: 'comidas', k: 'a' };
+  if (/cena/.test(s)) return { cat: 'comidas', k: 'c' };
+  if (/duch/.test(s)) return { cat: 'duchas', k: 'u' };
+  if (/movil/.test(s)) return { cat: 'moviles', k: 'p' };
+  return { cat: 'otras', k: '' };
+}
+// Avisos de un día según la configuración
+function eventosAviso(fecha, e = leerEspejo()) {
+  if (!e?.cfg?.on) return [];
+  const finde = esFinde(fecha), out = [];
+  for (const h of e.horario || []) {
+    const c = categoriaDe(h.txt);
+    if (!e.cfg[c.cat] || (c.cat === 'moviles' && finde)) continue;
+    out.push({ id: `h-${h.ini}-${h.txt}`, hora: h.ini, titulo: h.txt, k: c.k });
+  }
+  if (e.cfg.agenda) for (const c of e.citas || []) if (c.f === fecha) out.push({ id: `c-${c.id}`, hora: c.h, titulo: 'Cita de la agenda', k: 'agenda' });
+  return out;
+}
+function comprobarAvisos() {
+  const e = leerEspejo(); if (!e?.cfg?.on) return;
+  const hoy = hoyISO(), min = ahoraMin(), antes = Number(e.cfg.antes) || 0;
+  let hechos; try { hechos = JSON.parse(localStorage.getItem('cuaderno-avisos-hechos') || '{}'); } catch (_) { hechos = {}; }
+  if (hechos.fecha !== hoy) hechos = { fecha: hoy, ids: [] };
+  for (const ev of eventosAviso(hoy, e)) {
+    const alarma = aMin(ev.hora) - antes;
+    // Se avisa en su minuto o, si la app estaba dormida, hasta 10 minutos tarde
+    if (min >= alarma && min < alarma + 10 && !hechos.ids.includes(ev.id)) {
+      hechos.ids.push(ev.id);
+      lanzarAviso(ev, antes);
+    }
+  }
+  localStorage.setItem('cuaderno-avisos-hechos', JSON.stringify(hechos));
+}
+function pitido() {
+  try {
+    const ac = new (window.AudioContext || window.webkitAudioContext)();
+    [0, 0.25, 0.5].forEach(t => { const o = ac.createOscillator(), g = ac.createGain(); o.frequency.value = 880; o.connect(g); g.connect(ac.destination);
+      g.gain.setValueAtTime(0.0001, ac.currentTime + t); g.gain.exponentialRampToValueAtTime(0.3, ac.currentTime + t + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, ac.currentTime + t + 0.18);
+      o.start(ac.currentTime + t); o.stop(ac.currentTime + t + 0.2); });
+    setTimeout(() => ac.close(), 1200);
+  } catch (_) {}
+}
+async function lanzarAviso(ev, antes) {
+  const titulo = ev.k === 'agenda' ? '📅 Cita de la agenda' : `⏰ ${ev.titulo}`;
+  const cuerpo = `${antes ? `Dentro de ${antes} min` : 'Ahora'} · ${ev.hora}${ev.k && ev.k !== 'agenda' ? ' · Toca para abrir el recuento' : ''}`;
+  let notificado = false;
+  if ('Notification' in window && Notification.permission === 'granted') {
+    try {
+      const reg = navigator.serviceWorker && await navigator.serviceWorker.getRegistration();
+      if (reg) { await reg.showNotification(titulo, { body: cuerpo, tag: ev.id, icon: 'icons/icon-192.png', badge: 'icons/icon-192.png', vibrate: [300, 150, 300, 150, 300], renotify: true, requireInteraction: true, data: { k: ev.k } }); notificado = true; }
+      else { const n = new Notification(titulo, { body: cuerpo, tag: ev.id, requireInteraction: true }); n.onclick = () => { window.focus(); abrirDesdeAviso(ev.k); }; notificado = true; }
+    } catch (_) {}
+  }
+  if (document.visibilityState === 'visible' || !notificado) {
+    pitido(); try { navigator.vibrate?.([300, 150, 300]); } catch (_) {}
+    toast(`${titulo} — ${cuerpo}`, 9000);
+  }
+}
+let avisoPendiente = null;
+function abrirDesdeAviso(k) {
+  if (!D) { avisoPendiente = k; return; }
+  if (k === 'agenda') S.view = 'agenda';
+  else if (k) { S.view = 'recuento'; S.recTipo = k; S.recVista = 'camas'; S.recFecha = hoyISO(); if (k === 'u') S.recTurno = turnoPorHora(); }
+  else return;
+  if (!$('#app').classList.contains('hidden')) render();
+}
+setInterval(comprobarAvisos, 20000);
+setTimeout(comprobarAvisos, 3000);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') comprobarAvisos(); });
+navigator.serviceWorker?.addEventListener('message', e => { if (e.data && 'aviso' in e.data) abrirDesdeAviso(e.data.aviso); });
+{ const m = /^#aviso-(\w*)$/.exec(location.hash); if (m) { avisoPendiente = m[1]; history.replaceState(null, '', location.pathname + location.search); } }
+
+// Archivo de calendario (.ics) con el horario y alarmas diarias: suena aunque la app esté cerrada
+function crearICS() {
+  const c = cfgAvisos(), antes = Number(c.antes) || 0, hoy = hoyISO().replace(/-/g, '');
+  const stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d+/, '');
+  const escI = s => s.replace(/[\\;,]/g, m => '\\' + m);
+  const lineas = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Cuaderno Educadora//ES', 'CALSCALE:GREGORIAN', 'X-WR-CALNAME:Horario del centro'];
+  for (const h of horario()) {
+    const cat = categoriaDe(h.txt).cat;
+    if (!c[cat]) continue;
+    lineas.push('BEGIN:VEVENT', `UID:${hoy}-${h.ini.replace(':', '')}-${Math.random().toString(36).slice(2, 8)}@cuaderno`, `DTSTAMP:${stamp}`,
+      `DTSTART:${hoy}T${h.ini.replace(':', '')}00`, `DTEND:${hoy}T${h.fin.replace(':', '')}00`,
+      cat === 'moviles' ? 'RRULE:FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR' : 'RRULE:FREQ=DAILY',
+      `SUMMARY:${escI(h.txt)}`, 'BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${escI(h.txt)}`, `TRIGGER:-PT${antes}M`, 'END:VALARM', 'END:VEVENT');
+  }
+  lineas.push('END:VCALENDAR');
+  return lineas.join('\r\n');
+}
+
+function tarjetaAvisos() {
+  const c = cfgAvisos(), perm = 'Notification' in window ? Notification.permission : 'no';
+  const chk = (k, txt) => `<label class="check"><input type="checkbox" class="av-in" data-k="${k}" ${c[k] ? 'checked' : ''}> ${txt}</label>`;
+  const hoy = eventosAviso(hoyISO(), { cfg: { ...c, on: true }, horario: horario(), citas: [] });
+  return `<div class="card" style="max-width:720px">
+    <div class="card-title"><h2>🔔 Avisos</h2></div>
+    <label class="check" style="font-weight:600"><input type="checkbox" class="av-in" data-k="on" ${c.on ? 'checked' : ''}> Avisarme de los eventos del horario</label>
+    ${c.on && perm === 'denied' ? '<p class="error" style="margin:6px 0">El navegador tiene bloqueadas las notificaciones de esta app. Actívalas en los ajustes del móvil (Chrome → Notificaciones). Mientras tanto solo pitará con la app abierta.</p>' : ''}
+    ${c.on && perm === 'default' ? '<p style="margin:6px 0"><button class="btn primary small" data-action="avisosPermiso">Permitir notificaciones</button></p>' : ''}
+    <div style="margin:10px 0 0 4px;${c.on ? '' : 'opacity:.5'}">
+      ${chk('comidas', '🍲 Comidas (desayuno, comida, cena)')}
+      ${chk('duchas', '🚿 Turnos de ducha')}
+      ${chk('moviles', '📱 Recogida de móviles (de lunes a viernes)')}
+      ${chk('otras', '🗓 El resto de actividades del horario')}
+      ${chk('agenda', '📅 Citas de la agenda que tengan hora')}
+      <div class="field" style="max-width:260px;margin-top:8px"><label>Avisar</label>
+        <select id="av-antes">${[[0, 'a la hora justa'], [5, '5 minutos antes'], [10, '10 minutos antes'], [15, '15 minutos antes']].map(([v, t]) => `<option value="${v}" ${Number(c.antes) === v ? 'selected' : ''}>${t}</option>`).join('')}</select></div>
+    </div>
+    ${c.on ? `<p class="muted tiny" style="margin:4px 0 10px">Hoy avisará de ${hoy.length} eventos del horario. Al tocar el aviso se abre el recuento de lo que toca. Las citas avisan sin mostrar el título (por privacidad en la pantalla de bloqueo).</p>
+    <div class="row"><button class="btn" data-action="avisoPrueba">🔔 Probar un aviso</button><button class="btn" data-action="avisosCalendario">📅 Añadir el horario al calendario</button></div>
+    <p class="muted tiny" style="margin:10px 0 0">⚠ ${window.api.esWeb ? 'En el móvil, la app solo puede avisar si está abierta o la has usado hace poco: Android la duerme al rato. Para que suene <strong>siempre</strong>, usa «Añadir el horario al calendario»: las alarmas las da el calendario del móvil.' : 'El programa avisa mientras está abierto (aunque esté minimizado o bloqueado). Si lo cierras, no avisa: para eso usa «Añadir el horario al calendario».'}</p>` : ''}
+  </div>`;
+}
+
 // ---- Módulos (Ajustes): cada uno es un rango de literas ----
 const modulos = () => (D.ajustes.modulos || []).map((m, i) => ({ ...m, i, nombre: m.nombre || `Módulo ${i + 1}` }))
   .filter(m => Number(m.desde) && Number(m.hasta));
@@ -1318,6 +1452,7 @@ function vAjustes() {
       ${window.api.dataFolder ? '<button class="btn" data-action="carpeta">Abrir carpeta de datos</button>' : ''}
     </div>
   </div>
+  ${tarjetaAvisos()}
   <div class="card" style="max-width:720px">
     <div class="card-title"><h2>Google Drive</h2></div>
     ${window.api.drive?.configurado ? `
@@ -1345,6 +1480,12 @@ document.addEventListener('change', e => {
   if (id === 'aj-edu') { D.ajustes.educadora = e.target.value.trim(); guardar(); }
   if (id === 'aj-centro') { D.ajustes.centro = e.target.value.trim(); guardar(); }
   if (id === 'aj-bloqueo') { D.ajustes.bloqueoMin = Number(e.target.value); guardar(); }
+  if (e.target.classList.contains('av-in')) {
+    D.ajustes.avisos = { ...cfgAvisos(), [e.target.dataset.k]: e.target.checked };
+    guardar(); render();
+    if (e.target.dataset.k === 'on' && e.target.checked && 'Notification' in window && Notification.permission === 'default') Notification.requestPermission().then(() => render());
+  }
+  if (id === 'av-antes') { D.ajustes.avisos = { ...cfgAvisos(), antes: Number(e.target.value) }; guardar(); }
   if (id === 'aj-horario') { const v = e.target.value.trim(); if (v === HORARIO_DEF) delete D.ajustes.horario; else D.ajustes.horario = v; guardar(); toast('Horario guardado'); }
   if (e.target.classList.contains('mod-in')) {
     const i = Number(e.target.dataset.i), k = e.target.dataset.f;
@@ -1747,6 +1888,26 @@ const ACCIONES = {
   mensajeTeams: d => abrirMensajeTeams(nino(d.id)),
   recTipo: d => { S.recTipo = d.k; S.recVista = 'camas'; S.recForzarMovil = false; render(); },
   recTurno: d => { S.recTurno = d.t; render(); },
+  avisosPermiso: async () => { if ('Notification' in window) await Notification.requestPermission(); render(); },
+  avisoPrueba: () => { lanzarAviso({ id: 'prueba-' + Date.now(), hora: new Date().toTimeString().slice(0, 5), titulo: 'Aviso de prueba', k: '' }, 0); },
+  avisosCalendario: () => {
+    const ics = crearICS();
+    if ((ics.match(/BEGIN:VEVENT/g) || []).length === 0) return toast('No hay eventos marcados para el calendario');
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([ics], { type: 'text/calendar' }));
+    a.download = 'horario-centro.ics';
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    modal({
+      titulo: '📅 Horario para el calendario', ok: 'Entendido',
+      cuerpo: `<p style="margin-top:0">Se ha descargado <strong>horario-centro.ics</strong> con el horario y una alarma ${cfgAvisos().antes ? cfgAvisos().antes + ' minutos antes' : 'a la hora'} de cada evento, todos los días.</p>
+        <ul style="line-height:1.6;padding-left:20px">
+          <li><strong>Móvil Samsung / Xiaomi:</strong> abre el archivo desde Descargas y elige el Calendario para importarlo.</li>
+          <li><strong>Google Calendar:</strong> en el ordenador, entra en calendar.google.com → ⚙ Configuración → Importar y exportar → Importar, y elige el archivo. Saldrá en el móvil con sus avisos.</li>
+        </ul>
+        <p class="muted tiny">Solo lleva el horario (actividades y horas), ningún dato de los niños. Si cambias el horario, borra los eventos antiguos del calendario e importa el nuevo.</p>`,
+    });
+  },
   irRecuento: d => { S.view = 'recuento'; S.recTipo = d.k; S.recVista = 'camas'; S.recFecha = hoyISO(); if (d.k === 'u') S.recTurno = turnoPorHora(); render(); },
   horarioDef: () => confirmar('Restablecer horario', 'Se volverá a poner el horario de ejemplo. Lo que hayas cambiado se perderá.', 'Restablecer', () => { delete D.ajustes.horario; guardar(); render(); }),
   moduloMas: () => { D.ajustes.modulos = [...(D.ajustes.modulos || []), { nombre: '', desde: '', hasta: '' }]; guardar(); render(); },

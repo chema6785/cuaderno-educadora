@@ -1,6 +1,6 @@
 // Guarda los archivos de la app en el móvil para que funcione sin internet.
 // Los DATOS no pasan por aquí: están cifrados en IndexedDB y nunca salen del dispositivo.
-const VERSION = 'cuaderno-1.11.0-1797023199495';
+const VERSION = 'cuaderno-1.12.0-1797023417362';
 const ARCHIVOS = ['./', 'index.html', 'styles.css', 'app.js', 'storage-web.js', 'manifest.webmanifest',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/maskable-512.png'];
 
@@ -12,6 +12,17 @@ self.addEventListener('activate', e => {
   e.waitUntil(caches.keys()
     .then(ks => Promise.all(ks.filter(k => k !== VERSION).map(k => caches.delete(k))))
     .then(() => self.clients.claim()));
+});
+
+// Al tocar un aviso: abrir (o traer al frente) la app en el recuento que toca
+self.addEventListener('notificationclick', e => {
+  e.notification.close();
+  const k = (e.notification.data && e.notification.data.k) || '';
+  e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(cs => {
+    const c = cs.find(x => new URL(x.url).origin === location.origin);
+    if (c) { c.postMessage({ aviso: k }); return c.focus(); }
+    return self.clients.openWindow('./' + (k ? '#aviso-' + k : ''));
+  }));
 });
 
 // Primero la red (para recibir actualizaciones); si no hay conexión, la copia guardada.
