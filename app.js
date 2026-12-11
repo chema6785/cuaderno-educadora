@@ -182,6 +182,7 @@ async function guardarYa() { clearTimeout(saveTimer); if (D) await window.api.sa
 let creando = false;
 async function pantallaLogin() {
   D = null;
+  $('#brand-centro').textContent = '';
   $('#app').classList.add('hidden');
   $('#login').classList.remove('hidden');
   creando = !(await window.api.exists());
@@ -278,6 +279,7 @@ function render() {
   const v = $('#view');
   const vistas = { inicio: vInicio, ninos: vNinos, nino: vNino, recuento: vRecuento, horario: vHorario, agenda: vAgenda, ayuda: vAyuda, ajustes: vAjustes };
   v.innerHTML = (vistas[S.view] || vInicio)();
+  $('#brand-centro').textContent = D?.ajustes?.centro || '';
   if (S.view === 'nino') montarNino();
   if (S.view === 'ninos') montarNinos();
   if (S.view === 'ajustes') pintarHuella();
@@ -326,7 +328,7 @@ function vInicio() {
 
   return `
   <div class="view-head">
-    <div><h1>Hola${nombre}</h1><p class="muted" style="margin:4px 0 0">${(f => f[0].toUpperCase() + f.slice(1))(fmtFecha(hoy, true))}</p></div>
+    <div><h1>Hola${nombre}</h1><p class="muted" style="margin:4px 0 0">${(f => f[0].toUpperCase() + f.slice(1))(fmtFecha(hoy, true))}${D.ajustes.centro ? ' · <strong class="centro-txt">' + esc(D.ajustes.centro) + '</strong>' : ''}</p></div>
     <div class="actions">
       <button class="btn" data-action="nuevoRecordatorio">+ Recordatorio</button>
       <button class="btn primary" data-action="notaRapida">+ Nota rápida</button>
@@ -786,7 +788,7 @@ function vHorario() {
       <div class="hz-acc">${boton}</div>
     </div>`;
   };
-  return `<div class="horario-pag"><div class="view-head"><div><h1>Horario del centro</h1>
+  return `<div class="horario-pag"><div class="view-head"><div><h1>Horario${D.ajustes.centro ? ' · ' + esc(D.ajustes.centro) : ' del centro'}</h1>
       <p class="muted" style="margin:4px 0 0">${fmtFecha(hoyISO(), true).replace(/^./, c => c.toUpperCase())} · son las ${new Date().toTimeString().slice(0, 5)}${finde ? ' · fin de semana' : ''}</p></div>
     <div class="actions"><button class="btn" data-action="editarHorario">✏️ Cambiar horario</button></div></div>
   <div class="card horario-lista">${filas.length ? filas.map(fila).join('') : '<div class="empty">No hay horario. Añádelo en Ajustes.</div>'}</div>
@@ -950,7 +952,7 @@ function crearICS() {
   const c = cfgAvisos(), antes = Number(c.antes) || 0, hoy = hoyISO().replace(/-/g, '');
   const stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d+/, '');
   const escI = s => s.replace(/[\\;,]/g, m => '\\' + m);
-  const lineas = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Cuaderno Educadora//ES', 'CALSCALE:GREGORIAN', 'X-WR-CALNAME:Horario del centro'];
+  const lineas = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Cuaderno Educadora//ES', 'CALSCALE:GREGORIAN', 'X-WR-CALNAME:' + escI('Horario' + (D.ajustes.centro ? ' ' + D.ajustes.centro : ' del centro'))];
   for (const h of horario()) {
     const cat = categoriaDe(h.txt).cat;
     if (!c[cat]) continue;
@@ -1469,10 +1471,11 @@ function vAjustes() {
   return `
   <div class="view-head"><h1>Ajustes</h1></div>
   <div class="card" style="max-width:720px">
-    <div class="card-title"><h2>Datos para los informes</h2></div>
+    <div class="card-title"><h2>Tus datos y tu centro</h2></div>
+    <p class="muted tiny" style="margin:0 0 10px">Salen en Inicio, en el menú, en el horario y en los informes. Se guardan cifrados dentro del cuaderno: no se ven en la pantalla de contraseña ni en la web.</p>
     <div class="grid2">
       <div class="field"><label>Nombre de la educadora</label><input id="aj-edu" value="${esc(a.educadora)}"></div>
-      <div class="field"><label>Centro / recurso</label><input id="aj-centro" value="${esc(a.centro)}"></div>
+      <div class="field"><label>Nombre del centro</label><input id="aj-centro" value="${esc(a.centro)}" placeholder="Ej.: Centro de menores…"></div>
     </div>
     <div class="field" style="max-width:340px"><label>Bloquear automáticamente tras</label>
       <select id="aj-bloqueo">${[[2, '2 minutos'], [3, '3 minutos'], [5, '5 minutos'], [10, '10 minutos'], [20, '20 minutos'], [30, '30 minutos'], [0, 'Nunca (no recomendado)']].map(([v, t]) => `<option value="${v}" ${Number(a.bloqueoMin) === v ? 'selected' : ''}>${t} sin usar</option>`).join('')}</select>
@@ -1540,7 +1543,7 @@ document.addEventListener('change', e => {
   if (!D) return;
   const id = e.target.id;
   if (id === 'aj-edu') { D.ajustes.educadora = e.target.value.trim(); guardar(); }
-  if (id === 'aj-centro') { D.ajustes.centro = e.target.value.trim(); guardar(); }
+  if (id === 'aj-centro') { D.ajustes.centro = e.target.value.trim(); guardar(); $('#brand-centro').textContent = D.ajustes.centro; toast(D.ajustes.centro ? 'Centro guardado' : 'Centro borrado'); }
   if (id === 'aj-bloqueo') { D.ajustes.bloqueoMin = Number(e.target.value); guardar(); }
   if (e.target.classList.contains('av-in')) {
     D.ajustes.avisos = { ...cfgAvisos(), [e.target.dataset.k]: e.target.checked };
