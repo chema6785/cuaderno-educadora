@@ -14,6 +14,8 @@ const AREAS = ['Idioma', 'Autonomía', 'Hábitos', 'Escuela', 'Emocional', 'Soci
 const NIVELES_ES = ['Sin conocimientos', 'A1 – Inicial', 'A2 – Básico', 'B1 – Intermedio', 'B2 – Avanzado', 'Nativo / fluido'];
 const DOCS = ['Pasaporte', 'NIE / TIE', 'Tarjeta sanitaria', 'Empadronamiento', 'Cédula de inscripción', 'Otro'];
 const ROLES = ['Tutor/a legal', 'Trabajador/a social', 'Colegio', 'Centro de salud', 'Abogado/a', 'Psicólogo/a', 'Familia', 'Otro'];
+const RESENA = ['Sí', 'No', 'Pendiente'];
+const LUGARES = ['Fez', 'Tánger', 'Tetuán', 'Castillejos (Fnideq)', 'Rincón (M\'diq)', 'Nador', 'Alhucemas', 'Larache', 'Alcazarquivir', 'Chauen', 'Casablanca', 'Rabat', 'Salé', 'Kenitra', 'Mequinez', 'Marrakech', 'Uchda', 'Beni Mellal', 'Agadir', 'Taza'];
 const COLORES = ['#1f6f6b', '#c9533d', '#7a5aa6', '#c88a1e', '#2f6fa3', '#4c8a3f', '#a24a7a', '#5d6b75'];
 
 // ======================= Estado =======================
@@ -32,6 +34,9 @@ function fmtFecha(iso, largo) {
   const d = new Date(iso + 'T12:00:00');
   return d.toLocaleDateString('es-ES', largo ? { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' } : { day: 'numeric', month: 'short', year: 'numeric' });
 }
+function fmtNum(iso) { if (!iso) return ''; const [a, m, d] = iso.split('-'); return `${d}/${m}/${a}`; }
+function textoDocs(n) { return n.documentos.length ? n.documentos.map(d => d.tipo + (d.nota ? ` (${d.nota})` : '')).join(', ') : 'Sin documentación'; }
+function textoResena(n) { return n.resenado ? n.resenado + (n.resenado === 'Sí' && n.fechaResena ? ` (${fmtNum(n.fechaResena)})` : '') : ''; }
 function diasEntre(a, b) { return Math.round((new Date(b + 'T12:00:00') - new Date(a + 'T12:00:00')) / 86400000); }
 function edad(n) {
   if (n.fechaNacimiento) {
@@ -290,14 +295,14 @@ function montarNinos() {
     const q = S.busqueda.toLowerCase();
     const lista = D.ninos
       .filter(n => S.filtroNinos === 'todos' || (S.filtroNinos === 'baja' ? n.baja : !n.baja))
-      .filter(n => !q || [n.nombre, n.codigo, n.pais, n.idiomas].join(' ').toLowerCase().includes(q))
+      .filter(n => !q || [n.nombre, n.codigo, n.pais, n.lugarNacimiento, n.ubicacion, n.idiomas].join(' ').toLowerCase().includes(q))
       .sort((a, b) => nombreNino(a).localeCompare(nombreNino(b), 'es'));
     $('#kids').innerHTML = lista.length ? lista.map(n => `
       <div class="kid ${n.baja ? 'baja' : ''}" data-action="abrirNino" data-id="${n.id}">
         ${avatar(n)}
         <div class="info">
           <div class="name">${esc(nombreNino(n))}</div>
-          <div class="meta">${esc([edad(n), n.pais].filter(Boolean).join(' · '))}</div>
+          <div class="meta">${esc([edad(n), n.lugarNacimiento || n.pais, n.ubicacion && '📍 ' + n.ubicacion].filter(Boolean).join(' · '))}</div>
           <div class="mood-last muted">${n.baja ? 'Salió ' + fmtFecha(n.fechaBaja) : (ultimoAnimo(n.id) || 'Sin notas')}</div>
         </div>
       </div>`).join('') : `<div class="empty" style="grid-column:1/-1">${D.ninos.length ? 'No hay resultados.' : 'Aún no hay niños. Pulsa «+ Nuevo niño» para crear la primera ficha.'}</div>`;
@@ -313,7 +318,9 @@ function vNino() {
   const tabs = [['diario', 'Diario'], ['animo', 'Ánimo'], ['objetivos', 'Objetivos'], ['ficha', 'Ficha'], ['agenda', 'Recordatorios']];
   const chips = [
     edad(n) && `<span class="chip">${esc(edad(n))}</span>`,
-    n.pais && `<span class="chip">${esc(n.pais)}</span>`,
+    n.ubicacion && `<span class="chip teal">📍 ${esc(n.ubicacion)}</span>`,
+    (n.lugarNacimiento || n.pais) && `<span class="chip">${esc([n.lugarNacimiento, n.pais].filter(Boolean).join(', '))}</span>`,
+    n.resenado && n.resenado !== 'Sí' && `<span class="chip amber">${n.resenado === 'No' ? 'No reseñado' : 'Reseña pendiente'}</span>`,
     n.idiomas && `<span class="chip teal">🗣 ${esc(n.idiomas)}</span>`,
     n.nivelEspanol && `<span class="chip teal">Español: ${esc(n.nivelEspanol)}</span>`,
     n.alergias && `<span class="chip coral">⚠ Alergias: ${esc(n.alergias)}</span>`,
@@ -517,24 +524,29 @@ function tFicha(n) {
   const hoy = hoyISO();
   return `
   <div class="facts">
-    <div class="card"><div class="card-title"><h2>Datos personales</h2></div><dl>
-      ${fila('Nombre', n.nombre)}${fila('Código / expediente', n.codigo)}
-      ${fila('Fecha de nacimiento', n.fechaNacimiento && fmtFecha(n.fechaNacimiento))}${fila('Edad estimada', !n.fechaNacimiento && n.edadEstimada ? n.edadEstimada + ' años' : '')}
-      ${fila('País de origen', n.pais)}${fila('Llegada al centro', n.fechaLlegada && fmtFecha(n.fechaLlegada) + ` (hace ${diasEntre(n.fechaLlegada, hoy)} días)`)}
-      ${fila('Idiomas', n.idiomas)}${fila('Nivel de español', n.nivelEspanol)}${fila('Colegio / curso', n.colegio)}
+    <div class="card"><div class="card-title"><h2>Datos de ingreso</h2></div><dl>
+      ${fila('Nombre', n.nombre)}
+      ${fila('Fecha de nacimiento', n.fechaNacimiento && `${fmtNum(n.fechaNacimiento)} (${edad(n)})`)}
+      ${fila('Lugar de nacimiento', [n.lugarNacimiento, n.pais].filter(Boolean).join(', '))}
+      ${fila('Fecha de entrada', n.fechaLlegada && fmtNum(n.fechaLlegada) + ` (hace ${diasEntre(n.fechaLlegada, hoy)} días)`)}
+      ${fila('Documentación', textoDocs(n))}
+      ${fila('Reseñado', textoResena(n) || 'Sin indicar')}
+      ${fila('Ubicación', n.ubicacion)}
     </dl></div>
+    ${(otros => otros.trim() ? `<div class="card"><div class="card-title"><h2>Otros datos</h2></div><dl>${otros}</dl></div>` : '')(
+      fila('Código / expediente', n.codigo) + fila('Edad estimada', !n.fechaNacimiento && n.edadEstimada ? n.edadEstimada + ' años' : '') +
+      fila('Idiomas', n.idiomas) + fila('Nivel de español', n.nivelEspanol) + fila('Colegio / curso', n.colegio))}
     <div class="card"><div class="card-title"><h2>Salud y cuidados</h2></div><dl>
       ${fila('Alergias', n.alergias || 'Ninguna conocida')}${fila('Medicación', n.medicacion)}${fila('Dieta / religión', n.dieta)}${fila('Observaciones', n.salud)}
     </dl></div>
     <div class="card"><div class="card-title"><h2>Contactos</h2></div>
       ${n.contactos.length ? `<table class="simple"><tr><th>Rol</th><th>Nombre</th><th>Teléfono / email</th></tr>${n.contactos.map(c => `<tr><td>${esc(c.rol)}</td><td>${esc(c.nombre)}</td><td>${esc(c.telefono)}</td></tr>`).join('')}</table>` : '<div class="empty">Sin contactos. Añádelos en «Editar ficha».</div>'}
     </div>
-    <div class="card"><div class="card-title"><h2>Documentación</h2></div>
-      ${n.documentos.length ? `<table class="simple"><tr><th>Documento</th><th>Caduca</th></tr>${n.documentos.map(d => {
+    ${n.documentos.length ? `<div class="card"><div class="card-title"><h2>Documentación y caducidades</h2></div>
+      <table class="simple"><tr><th>Documento</th><th>Caduca</th></tr>${n.documentos.map(d => {
         const est = !d.caducidad ? '' : d.caducidad < hoy ? 'coral' : d.caducidad <= addDays(hoy, 45) ? 'amber' : 'teal';
-        return `<tr><td>${esc(d.tipo)}${d.nota ? ` <span class="muted tiny">· ${esc(d.nota)}</span>` : ''}</td><td>${d.caducidad ? `<span class="chip ${est}">${fmtFecha(d.caducidad)}</span>` : '<span class="muted">—</span>'}</td></tr>`;
-      }).join('')}</table>` : '<div class="empty">Sin documentos registrados.</div>'}
-    </div>
+        return `<tr><td>${esc(d.tipo)}${d.nota ? ` <span class="muted tiny">· ${esc(d.nota)}</span>` : ''}</td><td>${d.caducidad ? `<span class="chip ${est}">${fmtNum(d.caducidad)}</span>` : '<span class="muted">—</span>'}</td></tr>`;
+      }).join('')}</table></div>` : ''}
   </div>
   ${n.observaciones ? `<div class="card" style="margin-top:16px"><div class="card-title"><h2>Observaciones generales</h2></div><div class="note-text">${esc(n.observaciones)}</div></div>` : ''}
   <div class="row" style="margin-top:20px">
@@ -661,21 +673,35 @@ function formNinoHTML(n) {
       <button type="button" class="btn small" id="quitar-foto">Quitar</button>
     </div>
   </div>
-  <div class="section-label">Identificación</div>
+  <div class="section-label">Datos de ingreso</div>
   <div class="grid2">
-    <div class="field"><label>Nombre (o déjalo vacío y usa el código)</label><input name="nombre" value="${esc(n.nombre)}"></div>
-    <div class="field"><label>Código / nº expediente</label><input name="codigo" value="${esc(n.codigo)}"></div>
-  </div>
-  <div class="grid3">
+    <div class="field"><label>Nombre</label><input name="nombre" value="${esc(n.nombre)}"></div>
     <div class="field"><label>Fecha de nacimiento</label><input type="date" name="fechaNacimiento" value="${esc(n.fechaNacimiento)}"></div>
-    <div class="field"><label>Edad estimada (si no se sabe)</label><input type="number" min="0" max="18" name="edadEstimada" value="${esc(n.edadEstimada)}"></div>
-    <div class="field"><label>Llegada al centro</label><input type="date" name="fechaLlegada" value="${esc(n.fechaLlegada || hoyISO())}"></div>
   </div>
   <div class="grid2">
-    <div class="field"><label>País de origen</label><input name="pais" value="${esc(n.pais)}" list="paises"></div>
+    <div class="field"><label>Lugar de nacimiento</label><input name="lugarNacimiento" value="${esc(n.lugarNacimiento)}" list="lugares" placeholder="Fez, Tánger, Tetuán…"></div>
+    <div class="field"><label>País</label><input name="pais" value="${esc(n.pais)}" list="paises"></div>
+  </div>
+  <div class="grid2">
+    <div class="field"><label>Fecha de entrada</label><input type="date" name="fechaLlegada" value="${esc(n.fechaLlegada || hoyISO())}"></div>
+    <div class="field"><label>Ubicación</label><input name="ubicacion" value="${esc(n.ubicacion)}" placeholder="Ej.: 54A"></div>
+  </div>
+  <div class="grid2">
+    <div class="field"><label>Reseñado</label><select name="resenado">${opt(RESENA, n.resenado)}</select></div>
+    <div class="field"><label>Fecha de la reseña</label><input type="date" name="fechaResena" value="${esc(n.fechaResena)}"></div>
+  </div>
+  <label>Documentación</label>
+  <div class="list-edit" id="documentos">${n.documentos.map(d => filaDoc(d)).join('')}</div>
+  <button type="button" class="btn small" id="add-doc">+ Añadir documento</button>
+  <span class="muted tiny">&nbsp;Si no tiene ninguno, déjalo vacío (saldrá «Sin documentación»).</span>
+  <datalist id="lugares">${LUGARES.map(p => `<option value="${p}">`).join('')}</datalist>
+  <datalist id="paises">${['Marruecos', 'Argelia', 'Guinea', 'Mali', 'Senegal', 'Costa de Marfil', 'Gambia', 'Camerún', 'Sudán', 'Siria'].map(p => `<option value="${p}">`).join('')}</datalist>
+  <div class="section-label">Otros datos</div>
+  <div class="grid3">
+    <div class="field"><label>Código / nº expediente</label><input name="codigo" value="${esc(n.codigo)}"></div>
+    <div class="field"><label>Edad estimada (si no hay fecha)</label><input type="number" min="0" max="18" name="edadEstimada" value="${esc(n.edadEstimada)}"></div>
     <div class="field"><label>Colegio / curso</label><input name="colegio" value="${esc(n.colegio)}"></div>
   </div>
-  <datalist id="paises">${['Marruecos', 'Argelia', 'Guinea', 'Mali', 'Senegal', 'Costa de Marfil', 'Gambia', 'Camerún', 'Sudán', 'Siria'].map(p => `<option value="${p}">`).join('')}</datalist>
   <div class="section-label">Idioma</div>
   <div class="grid2">
     <div class="field"><label>Idiomas que habla</label><input name="idiomas" value="${esc(n.idiomas)}" placeholder="Darija, tamazight, francés…"></div>
@@ -691,9 +717,6 @@ function formNinoHTML(n) {
   <div class="section-label">Contactos</div>
   <div class="list-edit" id="contactos">${n.contactos.map(c => filaContacto(c)).join('')}</div>
   <button type="button" class="btn small" id="add-contacto">+ Añadir contacto</button>
-  <div class="section-label">Documentación</div>
-  <div class="list-edit" id="documentos">${n.documentos.map(d => filaDoc(d)).join('')}</div>
-  <button type="button" class="btn small" id="add-doc">+ Añadir documento</button>
   <div class="section-label">Observaciones generales</div>
   <textarea name="observaciones" placeholder="Historia, intereses, lo que le gusta, lo que le calma…">${esc(n.observaciones)}</textarea>`;
 }
@@ -741,7 +764,7 @@ function abrirFormNino(existente) {
     },
     alAceptar: dlg => {
       const f = dlg.querySelector('form');
-      for (const k of ['nombre', 'codigo', 'fechaNacimiento', 'edadEstimada', 'fechaLlegada', 'pais', 'colegio', 'idiomas', 'nivelEspanol', 'alergias', 'medicacion', 'dieta', 'salud', 'observaciones'])
+      for (const k of ['nombre', 'codigo', 'fechaNacimiento', 'edadEstimada', 'fechaLlegada', 'pais', 'lugarNacimiento', 'ubicacion', 'resenado', 'fechaResena', 'colegio', 'idiomas', 'nivelEspanol', 'alergias', 'medicacion', 'dieta', 'salud', 'observaciones'])
         n[k] = f.elements[k].value.trim();
       if (!n.nombre && !n.codigo) { toast('Pon un nombre o un código'); return false; }
       const leer = sel => [...dlg.querySelectorAll(sel + ' .li')].map(li => Object.fromEntries([...li.querySelectorAll('[data-k]')].map(i => [i.dataset.k, i.value.trim()])));
@@ -812,7 +835,7 @@ function abrirInforme(n) {
         <div class="field"><label>Hasta</label><input type="date" name="hasta" value="${hoyISO()}"></div>
       </div>
       <div class="section-label">Incluir</div>
-      <label class="check"><input type="checkbox" name="datos" checked> Datos personales y de salud</label>
+      <label class="check"><input type="checkbox" name="datos" checked> Datos de ingreso y de salud</label>
       <label class="check"><input type="checkbox" name="objetivos" checked> Objetivos y progreso</label>
       <label class="check"><input type="checkbox" name="animo" checked> Gráfico del estado de ánimo</label>
       <label class="check"><input type="checkbox" name="notas" checked> Notas del diario</label>
@@ -866,9 +889,11 @@ function htmlInforme(n, op) {
   </header>
 
   ${op.datos ? `<div class="cols">
-    <div><h2>Datos personales</h2><table>
-      ${fila('Nombre', n.nombre)}${fila('Código', n.codigo)}${fila('Edad', edad(n))}${fila('País de origen', n.pais)}
-      ${fila('Llegada al centro', n.fechaLlegada && fmtFecha(n.fechaLlegada))}${fila('Idiomas', n.idiomas)}${fila('Nivel de español', n.nivelEspanol)}${fila('Colegio / curso', n.colegio)}
+    <div><h2>Datos de ingreso</h2><table>
+      ${fila('Nombre', n.nombre)}${n.fechaNacimiento ? fila('Fecha de nacimiento', `${fmtNum(n.fechaNacimiento)} (${edad(n)})`) : fila('Edad', edad(n))}
+      ${fila('Lugar de nacimiento', [n.lugarNacimiento, n.pais].filter(Boolean).join(', '))}${fila('Fecha de entrada', fmtNum(n.fechaLlegada))}
+      ${fila('Documentación', textoDocs(n))}${fila('Reseñado', textoResena(n))}${fila('Ubicación', n.ubicacion)}
+      ${fila('Código', n.codigo)}${fila('Idiomas', n.idiomas)}${fila('Nivel de español', n.nivelEspanol)}${fila('Colegio / curso', n.colegio)}
     </table></div>
     <div><h2>Salud y cuidados</h2><table>
       ${fila('Alergias', n.alergias || 'Ninguna conocida')}${fila('Medicación', n.medicacion)}${fila('Dieta', n.dieta)}${fila('Observaciones', n.salud)}
