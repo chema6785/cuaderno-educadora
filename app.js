@@ -81,7 +81,7 @@ function toast(msg, ms = 2200) {
 // ======================= Sincronización =======================
 // Cada ficha, nota y recordatorio lleva `mod` (cuándo cambió por última vez) y los borrados se
 // apuntan en D.borrados. Así, al pasar una copia entre PC y móvil, se pueden combinar sin perder nada.
-const COLECCIONES = ['ninos', 'notas', 'recordatorios'];
+const COLECCIONES = ['ninos', 'notas', 'recordatorios', 'registros'];
 let huellas = new Map();
 const huella = o => { const { mod, ...r } = o; return JSON.stringify(r); };
 function tomarHuellas() {
@@ -194,7 +194,10 @@ $('#login-form').addEventListener('submit', async e => {
 });
 
 function normalizar() {
-  D.ninos ||= []; D.notas ||= []; D.recordatorios ||= []; D.borrados ||= [];
+  D.ninos ||= []; D.notas ||= []; D.recordatorios ||= []; D.borrados ||= []; D.registros ||= [];
+  // El recuento diario se guarda 120 días (para que el archivo no crezca sin fin)
+  const limiteRec = addDays(hoyISO(), -120);
+  D.registros = D.registros.filter(r => r.fecha >= limiteRec);
   D.ajustes ||= {}; D.ajustes.bloqueoMin ??= 10;
   for (const n of D.ninos) { n.contactos ||= []; n.objetivos ||= []; n.documentos ||= []; n.idiomas ||= ''; }
   tomarHuellas();
@@ -229,7 +232,7 @@ function irANino(id, tab = 'diario') { S.view = 'nino'; S.childId = id; S.tab = 
 function render() {
   document.querySelectorAll('.nav').forEach(b => b.classList.toggle('active', b.dataset.nav === (S.view === 'nino' ? 'ninos' : S.view)));
   const v = $('#view');
-  const vistas = { inicio: vInicio, ninos: vNinos, nino: vNino, agenda: vAgenda, ayuda: vAyuda, ajustes: vAjustes };
+  const vistas = { inicio: vInicio, ninos: vNinos, nino: vNino, recuento: vRecuento, agenda: vAgenda, ayuda: vAyuda, ajustes: vAjustes };
   v.innerHTML = (vistas[S.view] || vInicio)();
   if (S.view === 'nino') montarNino();
   if (S.view === 'ninos') montarNinos();
@@ -605,6 +608,7 @@ function tFicha(n) {
     ${(otros => otros.trim() ? `<div class="card"><div class="card-title"><h2>Otros datos</h2></div><dl>${otros}</dl></div>` : '')(
       fila('Código / expediente', n.codigo) + fila('Edad estimada', !n.fechaNacimiento && n.edadEstimada ? n.edadEstimada + ' años' : '') +
       fila('Idiomas', n.idiomas) + fila('Nivel de español', n.nivelEspanol) + fila('Colegio / curso', n.colegio))}
+    ${recuentoNino(n)}
     <div class="card"><div class="card-title"><h2>Salud y cuidados</h2></div><dl>
       ${fila('Alergias', n.alergias || 'Ninguna conocida')}${fila('Medicación', n.medicacion)}${fila('Dieta / religión', n.dieta)}${fila('Observaciones', n.salud)}
     </dl></div>
@@ -658,6 +662,103 @@ function tAgendaNino(n) { return listaRecordatorios(D.recordatorios.filter(r => 
 function vAgenda() {
   return `<div class="view-head"><div><h1>Agenda</h1><p class="muted" style="margin:4px 0 0">Citas médicas, juzgado, colegio, documentación, reuniones…</p></div></div>
   ${listaRecordatorios(D.recordatorios)}`;
+}
+
+// ======================= Recuento: comidas y duchas por cama =======================
+// D.registros: un elemento por niño y día → { id: 'fecha|ninoId', fecha, ninoId, d, a, c, u }
+// d = desayuno, a = almuerzo, c = cena, u = ducha; el valor es la hora a la que se marcó.
+const TIPOS_REC = [
+  { k: 'd', n: 'Desayuno', ico: '☕' },
+  { k: 'a', n: 'Almuerzo', ico: '🍲' },
+  { k: 'c', n: 'Cena', ico: '🌙' },
+  { k: 'u', n: 'Ducha', ico: '🚿' },
+];
+const tipoRec = k => TIPOS_REC.find(t => t.k === k);
+function tipoPorHora() { const h = new Date().getHours(); return h < 11 ? 'd' : h < 17 ? 'a' : 'c'; }
+const registro = (fecha, id) => D.registros.find(r => r.id === `${fecha}|${id}`);
+// Niños que estaban en el centro ese día
+function ninosDelDia(fecha) {
+  return D.ninos.filter(n => (!n.fechaLlegada || n.fechaLlegada <= fecha) && (!n.baja || (n.fechaBaja && n.fechaBaja > fecha))).sort(porCama);
+}
+function ultimaDucha(id, hasta) {
+  let u = '';
+  for (const r of D.registros) if (r.ninoId === id && r.u && r.fecha <= hasta && r.fecha > u) u = r.fecha;
+  return u;
+}
+function cuentaRec(fecha, k, lista = ninosDelDia(fecha)) {
+  return { hechos: lista.filter(n => registro(fecha, n.id)?.[k]).length, total: lista.length };
+}
+function marcarRec(fecha, id, k, valor) {
+  let r = registro(fecha, id);
+  if (valor) {
+    if (!r) { r = { id: `${fecha}|${id}`, fecha, ninoId: id }; D.registros.push(r); }
+    r[k] = new Date().toTimeString().slice(0, 5);
+  } else if (r) {
+    delete r[k];
+    if (!TIPOS_REC.some(t => r[t.k])) D.registros = D.registros.filter(x => x !== r);
+  }
+}
+function vRecuento() {
+  S.recFecha ||= hoyISO(); S.recTipo ||= tipoPorHora(); S.recVista ||= 'camas';
+  const f = S.recFecha, k = S.recTipo, lista = ninosDelDia(f), esHoy = f === hoyISO();
+  const tabs = TIPOS_REC.map(t => { const c = cuentaRec(f, t.k, lista);
+    return `<button class="${t.k === k ? 'on' : ''}" data-action="recTipo" data-k="${t.k}">${t.ico} ${t.n} <span class="rec-cnt">${c.hechos}/${c.total}</span></button>`; }).join('');
+  const cab = `
+  <div class="view-head"><div><h1>Recuento</h1><p class="muted" style="margin:4px 0 0">Toca cada cama al darle la comida o cuando se duche.</p></div>
+    <div class="actions rec-fecha">
+      <button class="btn" data-action="recDia" data-d="-1" title="Día anterior">◀</button>
+      <input type="date" id="rec-fecha" value="${f}" max="${hoyISO()}">
+      <button class="btn" data-action="recDia" data-d="1" title="Día siguiente" ${esHoy ? 'disabled' : ''}>▶</button>
+      ${esHoy ? '' : '<button class="btn" data-action="recHoy">Hoy</button>'}
+    </div></div>
+  <div class="seg rec-tipos">${tabs}<button class="${S.recVista === 'tabla' ? 'on' : ''}" data-action="recVista">📋 Tabla del día</button></div>`;
+  if (!lista.length) return cab + `<div class="card empty"><p>No hay niños activos ese día.</p><button class="btn primary" data-nav="ninos">Ir a Niños</button></div>`;
+  if (S.recVista === 'tabla') return cab + tablaRecuento(f, lista);
+  const t = tipoRec(k);
+  const tiles = lista.map(n => tileRec(n, f, k)).join('');
+  return cab + `
+  <div class="card rec-resumen" id="rec-resumen">${resumenRec(f, k, lista)}</div>
+  <div class="rec-grid" data-tipo="${k}">${tiles}</div>
+  <div class="row" style="margin-top:14px;justify-content:flex-end">
+    <button class="btn" data-action="recTodos">Marcar todos: ${t.ico} ${t.n.toLowerCase()}</button>
+  </div>`;
+}
+function resumenRec(f, k, lista = ninosDelDia(f)) {
+  const t = tipoRec(k), c = cuentaRec(f, k, lista);
+  const faltan = lista.filter(n => !registro(f, n.id)?.[k]);
+  return `<div class="rec-num"><b>${c.hechos}</b> de ${c.total} <span>${t.ico} ${t.n.toLowerCase()}</span></div>
+    ${faltan.length ? `<div class="rec-faltan"><span class="muted">Faltan ${faltan.length}:</span> ${faltan.slice(0, 40).map(n => `<span class="chip">${esc(n.ubicacion || nombreNino(n))}</span>`).join(' ')}${faltan.length > 40 ? ' …' : ''}</div>`
+      : `<div class="rec-faltan" style="color:var(--teal)">✅ Todos</div>`}`;
+}
+function tileRec(n, f, k) {
+  const r = registro(f, n.id), hora = r?.[k];
+  let extra = hora ? `✓ ${hora}` : '';
+  if (k === 'u' && !hora) {
+    const u = ultimaDucha(n.id, f);
+    const dias = u ? diasEntre(u, f) : null;
+    extra = u ? `<span class="${dias >= 2 ? 'rec-alerta' : ''}">hace ${dias} d</span>` : '<span class="rec-alerta">sin ducha</span>';
+  }
+  return `<button class="rec-tile ${hora ? 'on' : ''}" data-action="recToggle" data-id="${n.id}" title="${esc(nombreNino(n))}">
+    <b>${esc(n.ubicacion || iniciales(n))}</b><span class="rec-nom">${esc(nombreNino(n))}</span><span class="rec-hora">${extra}</span></button>`;
+}
+function tablaRecuento(f, lista) {
+  const celda = (n, t) => { const h = registro(f, n.id)?.[t.k];
+    return `<td><button class="rec-cel ${h ? 'on' : ''}" data-action="recCelda" data-id="${n.id}" data-k="${t.k}">${h ? '✓ ' + h : '—'}</button></td>`; };
+  return `<div class="card" style="padding:0;overflow-x:auto"><table class="simple rec-tabla">
+    <thead><tr><th>Cama</th><th>Nombre</th>${TIPOS_REC.map(t => `<th>${t.ico} ${t.n}</th>`).join('')}</tr></thead>
+    <tbody>${lista.map(n => `<tr><td><strong>${esc(n.ubicacion || '—')}</strong></td><td><a href="#" data-action="abrirNino" data-id="${n.id}">${esc(nombreNino(n))}</a></td>${TIPOS_REC.map(t => celda(n, t)).join('')}</tr>`).join('')}</tbody>
+    <tfoot><tr><td colspan="2"><strong>Total</strong></td>${TIPOS_REC.map(t => { const c = cuentaRec(f, t.k, lista); return `<td><strong>${c.hechos}/${c.total}</strong></td>`; }).join('')}</tr></tfoot>
+  </table></div>`;
+}
+// Resumen de los últimos 7 días para la ficha del niño
+function recuentoNino(n) {
+  const hoy = hoyISO(), dias = Array.from({ length: 7 }, (_, i) => addDays(hoy, i - 6));
+  if (!D.registros.some(r => r.ninoId === n.id && r.fecha >= dias[0])) return '';
+  const u = ultimaDucha(n.id, hoy);
+  return `<div class="card"><div class="card-title"><h2>Recuento (últimos 7 días)</h2>
+      <span class="muted tiny">Última ducha: ${u ? (u === hoy ? 'hoy' : `hace ${diasEntre(u, hoy)} días`) : '—'}</span></div>
+    <div style="overflow-x:auto"><table class="simple rec-mini"><thead><tr><th></th>${dias.map(d => `<th>${esc(fmtFecha(d).split(' ').slice(0, 2).join(' '))}</th>`).join('')}</tr></thead>
+    <tbody>${TIPOS_REC.map(t => `<tr><td>${t.ico} ${t.n}</td>${dias.map(d => { const h = registro(d, n.id)?.[t.k]; return `<td class="${h ? 'si' : 'no'}" title="${h ? esc(h) : ''}">${h ? '✓' : '·'}</td>`; }).join('')}</tr>`).join('')}</tbody></table></div></div>`;
 }
 
 // ======================= Pegar ficha de ingreso desde Teams =======================
@@ -920,6 +1021,14 @@ function vAyuda() {
       <p class="muted">Ej.: Idioma — «Pedir las cosas en español en el comedor» · Autonomía — «Ducharse solo cada día» · Escuela — «Ir a clase toda la semana».</p>`)}
   ${s('📅 Agenda', `<p>Citas y trámites, de un niño o generales. Los de los próximos 7 días salen en Inicio; los atrasados, en rojo.</p>
       <p class="muted">Ej.: Cita pediatra · Renovar NIE · Reunión con el colegio · Juzgado.</p>`)}
+  ${s('✓ Recuento de comidas y duchas', `<ol>
+      <li>Entra en <strong>Recuento</strong>. Sale ya elegida la comida según la hora (desayuno, almuerzo o cena); cámbiala arriba si hace falta, o elige <strong>Ducha</strong>.</li>
+      <li>Toca la cama de cada niño al darle la comida: se pone en verde con la hora. Si te equivocas, tócala otra vez.</li>
+      <li>Arriba ves cuántos van y <strong>qué camas faltan</strong>.</li></ol>
+      <ul><li>En Ducha, cada cama indica hace cuántos días se duchó (en rojo si son 2 o más).</li>
+      <li><strong>«Tabla del día»</strong> muestra todo el día junto, con los totales.</li>
+      <li>Con las flechas ◀ ▶ puedes ver o corregir días anteriores.</li>
+      <li>En la ficha de cada niño sale su recuento de los últimos 7 días. Se guarda 120 días.</li></ul>`)}
   ${s('🛏 Camas y literas', `<p>Cada litera tiene un número y dos camas: <strong>A arriba</strong> y <strong>B abajo</strong> (54A, 54B). En <strong>Niños → «🛏 Por cama»</strong> los ves agrupados por litera, con las camas libres. Si pones una cama ya ocupada, la app avisa.</p>`)}
   ${s('📋 Pegar desde Teams', `<p>Si el ingreso llega como mensaje de Teams:</p><ol>
       <li>En Teams, mantén pulsado el mensaje (o selecciona el texto) y <strong>copia</strong>.</li>
@@ -1010,6 +1119,7 @@ document.addEventListener('change', e => {
   if (id === 'aj-edu') { D.ajustes.educadora = e.target.value.trim(); guardar(); }
   if (id === 'aj-centro') { D.ajustes.centro = e.target.value.trim(); guardar(); }
   if (id === 'aj-bloqueo') { D.ajustes.bloqueoMin = Number(e.target.value); guardar(); }
+  if (id === 'rec-fecha' && e.target.value) { S.recFecha = e.target.value > hoyISO() ? hoyISO() : e.target.value; render(); }
   if (id === 'aj-ayudas') { D.ajustes.ayudas = e.target.checked; guardar(); toast(e.target.checked ? 'Ayudas activadas' : 'Ayudas ocultas'); }
 });
 
@@ -1390,6 +1500,37 @@ const ACCIONES = {
   filtroNinos: d => { S.filtroNinos = d.f; render(); },
   ordenNinos: d => { S.ordenNinos = d.o; render(); },
   pegarTeams: () => abrirPegarTeams(),
+  recTipo: d => { S.recTipo = d.k; S.recVista = 'camas'; render(); },
+  recVista: () => { S.recVista = S.recVista === 'tabla' ? 'camas' : 'tabla'; render(); },
+  recDia: d => { const n = addDays(S.recFecha, Number(d.d)); if (n <= hoyISO()) { S.recFecha = n; render(); } },
+  recHoy: () => { S.recFecha = hoyISO(); render(); },
+  // Al tocar una cama solo se repinta esa cama y el resumen (para no perder la posición en la lista)
+  recToggle: (d, el) => {
+    const f = S.recFecha, k = S.recTipo, n = nino(d.id);
+    marcarRec(f, d.id, k, !registro(f, d.id)?.[k]);
+    guardar();
+    el.outerHTML = tileRec(n, f, k);
+    $('#rec-resumen').innerHTML = resumenRec(f, k);
+    const c = cuentaRec(f, k), cnt = document.querySelector(`.rec-tipos [data-k="${k}"] .rec-cnt`);
+    if (cnt) cnt.textContent = `${c.hechos}/${c.total}`;
+  },
+  recCelda: (d, el) => {
+    const f = S.recFecha, ya = !!registro(f, d.id)?.[d.k];
+    marcarRec(f, d.id, d.k, !ya); guardar();
+    const h = registro(f, d.id)?.[d.k];
+    el.classList.toggle('on', !!h); el.textContent = h ? '✓ ' + h : '—';
+    const i = TIPOS_REC.findIndex(t => t.k === d.k), c = cuentaRec(f, d.k);
+    const pie = document.querySelectorAll('.rec-tabla tfoot td')[i + 1]; if (pie) pie.innerHTML = `<strong>${c.hechos}/${c.total}</strong>`;
+    const cnt = document.querySelector(`.rec-tipos [data-k="${d.k}"] .rec-cnt`); if (cnt) cnt.textContent = `${c.hechos}/${c.total}`;
+  },
+  recTodos: () => {
+    const f = S.recFecha, t = tipoRec(S.recTipo), faltan = ninosDelDia(f).filter(n => !registro(f, n.id)?.[t.k]);
+    if (!faltan.length) return toast('Ya están todos marcados');
+    confirmar(`Marcar todos: ${t.n.toLowerCase()}`, `Se marcarán los ${faltan.length} que faltan (${esc(fmtFecha(f))}). Luego puedes desmarcar a quien no ${t.k === 'u' ? 'se haya duchado' : 'haya comido'} tocando su cama.`, 'Marcar todos', () => {
+      for (const n of faltan) marcarRec(f, n.id, t.k, true);
+      guardar(); render();
+    });
+  },
   huellaOn: () => modal({
     titulo: 'Activar huella', ok: 'Activar',
     cuerpo: `<p style="margin-top:0">Escribe tu contraseña una vez. Después el móvil te pedirá la huella (puede pedirla dos veces).</p>
