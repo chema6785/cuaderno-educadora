@@ -670,10 +670,15 @@ function vAgenda() {
 const TIPOS_REC = [
   { k: 'd', n: 'Desayuno', ico: '☕' },
   { k: 'a', n: 'Almuerzo', ico: '🍲' },
-  { k: 'c', n: 'Cena', ico: '🌙' },
+  { k: 'c', n: 'Cena', ico: '🍽️' },
   { k: 'u', n: 'Ducha', ico: '🚿' },
 ];
 const tipoRec = k => TIPOS_REC.find(t => t.k === k);
+// La ducha lleva además el turno: ut = 'm' (mañana), 't' (tarde) o 'n' (noche)
+const TURNOS = [{ k: 'm', n: 'Mañana', ico: '☀️' }, { k: 't', n: 'Tarde', ico: '🌤️' }, { k: 'n', n: 'Noche', ico: '🌙' }];
+function turnoPorHora(h = new Date().getHours()) { return h >= 6 && h < 14 ? 'm' : h >= 14 && h < 21 ? 't' : 'n'; }
+const turnoDe = r => r?.ut || (r?.u ? turnoPorHora(Number(r.u.slice(0, 2))) : '');
+const turno = k => TURNOS.find(t => t.k === k);
 function tipoPorHora() { const h = new Date().getHours(); return h < 11 ? 'd' : h < 17 ? 'a' : 'c'; }
 const registro = (fecha, id) => D.registros.find(r => r.id === `${fecha}|${id}`);
 // Niños que estaban en el centro ese día
@@ -693,13 +698,15 @@ function marcarRec(fecha, id, k, valor) {
   if (valor) {
     if (!r) { r = { id: `${fecha}|${id}`, fecha, ninoId: id }; D.registros.push(r); }
     r[k] = new Date().toTimeString().slice(0, 5);
+    if (k === 'u') r.ut = S.recTurno || turnoPorHora();
   } else if (r) {
     delete r[k];
+    if (k === 'u') delete r.ut;
     if (!TIPOS_REC.some(t => r[t.k])) D.registros = D.registros.filter(x => x !== r);
   }
 }
 function vRecuento() {
-  S.recFecha ||= hoyISO(); S.recTipo ||= tipoPorHora(); S.recVista ||= 'camas';
+  S.recFecha ||= hoyISO(); S.recTipo ||= tipoPorHora(); S.recVista ||= 'camas'; S.recTurno ||= turnoPorHora();
   const f = S.recFecha, k = S.recTipo, lista = ninosDelDia(f), esHoy = f === hoyISO();
   const tabs = TIPOS_REC.map(t => { const c = cuentaRec(f, t.k, lista);
     return `<button class="${t.k === k ? 'on' : ''}" data-action="recTipo" data-k="${t.k}">${t.ico} ${t.n} <span class="rec-cnt">${c.hechos}/${c.total}</span></button>`; }).join('');
@@ -718,6 +725,7 @@ function vRecuento() {
   const tiles = lista.map(n => tileRec(n, f, k)).join('');
   return cab + `
   <div class="card rec-resumen" id="rec-resumen">${resumenRec(f, k, lista)}</div>
+  ${k === 'u' ? `<div class="seg rec-turnos"><span class="muted">Turno:</span>${TURNOS.map(x => `<button class="${x.k === S.recTurno ? 'on' : ''}" data-action="recTurno" data-t="${x.k}">${x.ico} ${x.n}</button>`).join('')}</div>` : ''}
   <div class="rec-grid" data-tipo="${k}">${tiles}</div>
   <div class="row" style="margin-top:14px;justify-content:flex-end">
     <button class="btn" data-action="recTodos">Marcar todos: ${t.ico} ${t.n.toLowerCase()}</button>
@@ -726,13 +734,14 @@ function vRecuento() {
 function resumenRec(f, k, lista = ninosDelDia(f)) {
   const t = tipoRec(k), c = cuentaRec(f, k, lista);
   const faltan = lista.filter(n => !registro(f, n.id)?.[k]);
-  return `<div class="rec-num"><b>${c.hechos}</b> de ${c.total} <span>${t.ico} ${t.n.toLowerCase()}</span></div>
+  const porTurno = k === 'u' ? `<span class="rec-por-turno">${TURNOS.map(x => `<span>${x.ico} ${lista.filter(n => { const r = registro(f, n.id); return r?.u && turnoDe(r) === x.k; }).length}</span>`).join('')}</span>` : '';
+  return `<div class="rec-num"><b>${c.hechos}</b> de ${c.total} <span>${t.ico} ${t.n.toLowerCase()}</span>${porTurno}</div>
     ${faltan.length ? `<div class="rec-faltan"><span class="muted">Faltan ${faltan.length}:</span> ${faltan.slice(0, 40).map(n => `<span class="chip">${esc(n.ubicacion || nombreNino(n))}</span>`).join(' ')}${faltan.length > 40 ? ' …' : ''}</div>`
       : `<div class="rec-faltan" style="color:var(--teal)">✅ Todos</div>`}`;
 }
 function tileRec(n, f, k) {
   const r = registro(f, n.id), hora = r?.[k];
-  let extra = hora ? `✓ ${hora}` : '';
+  let extra = hora ? (k === 'u' ? `${turno(turnoDe(r))?.ico || '✓'} ${hora}` : `✓ ${hora}`) : '';
   if (k === 'u' && !hora) {
     const u = ultimaDucha(n.id, f);
     const dias = u ? diasEntre(u, f) : null;
@@ -743,7 +752,8 @@ function tileRec(n, f, k) {
 }
 function tablaRecuento(f, lista) {
   const celda = (n, t) => { const h = registro(f, n.id)?.[t.k];
-    return `<td><button class="rec-cel ${h ? 'on' : ''}" data-action="recCelda" data-id="${n.id}" data-k="${t.k}">${h ? '✓ ' + h : '—'}</button></td>`; };
+    const ico = t.k === 'u' && h ? (turno(turnoDe(registro(f, n.id)))?.ico || '✓') : '✓';
+    return `<td><button class="rec-cel ${h ? 'on' : ''}" data-action="recCelda" data-id="${n.id}" data-k="${t.k}">${h ? ico + ' ' + h : '—'}</button></td>`; };
   return `<div class="card" style="padding:0;overflow-x:auto"><table class="simple rec-tabla">
     <thead><tr><th>Cama</th><th>Nombre</th>${TIPOS_REC.map(t => `<th>${t.ico} ${t.n}</th>`).join('')}</tr></thead>
     <tbody>${lista.map(n => `<tr><td><strong>${esc(n.ubicacion || '—')}</strong></td><td><a href="#" data-action="abrirNino" data-id="${n.id}">${esc(nombreNino(n))}</a></td>${TIPOS_REC.map(t => celda(n, t)).join('')}</tr>`).join('')}</tbody>
@@ -758,7 +768,7 @@ function recuentoNino(n) {
   return `<div class="card"><div class="card-title"><h2>Recuento (últimos 7 días)</h2>
       <span class="muted tiny">Última ducha: ${u ? (u === hoy ? 'hoy' : `hace ${diasEntre(u, hoy)} días`) : '—'}</span></div>
     <div style="overflow-x:auto"><table class="simple rec-mini"><thead><tr><th></th>${dias.map(d => `<th>${esc(fmtFecha(d).split(' ').slice(0, 2).join(' '))}</th>`).join('')}</tr></thead>
-    <tbody>${TIPOS_REC.map(t => `<tr><td>${t.ico} ${t.n}</td>${dias.map(d => { const h = registro(d, n.id)?.[t.k]; return `<td class="${h ? 'si' : 'no'}" title="${h ? esc(h) : ''}">${h ? '✓' : '·'}</td>`; }).join('')}</tr>`).join('')}</tbody></table></div></div>`;
+    <tbody>${TIPOS_REC.map(t => `<tr><td>${t.ico} ${t.n}</td>${dias.map(d => { const h = registro(d, n.id)?.[t.k]; return `<td class="${h ? 'si' : 'no'}" title="${h ? esc(h) : ''}">${h ? (t.k === 'u' ? turno(turnoDe(registro(d, n.id)))?.ico || '✓' : '✓') : '·'}</td>`; }).join('')}</tr>`).join('')}</tbody></table></div></div>`;
 }
 
 // ======================= Pegar ficha de ingreso desde Teams =======================
@@ -1086,7 +1096,7 @@ function vAyuda() {
       <li>Entra en <strong>Recuento</strong>. Sale ya elegida la comida según la hora (desayuno, almuerzo o cena); cámbiala arriba si hace falta, o elige <strong>Ducha</strong>.</li>
       <li>Toca la cama de cada niño al darle la comida: se pone en verde con la hora. Si te equivocas, tócala otra vez.</li>
       <li>Arriba ves cuántos van y <strong>qué camas faltan</strong>.</li></ol>
-      <ul><li>En Ducha, cada cama indica hace cuántos días se duchó (en rojo si son 2 o más).</li>
+      <ul><li>En Ducha eliges el turno (<strong>☀️ mañana, 🌤️ tarde o 🌙 noche</strong>; sale solo según la hora). Cada cama muestra en qué turno se duchó, y las que faltan, hace cuántos días (en rojo si son 2 o más).</li>
       <li><strong>«Tabla del día»</strong> muestra todo el día junto, con los totales.</li>
       <li>Con las flechas ◀ ▶ puedes ver o corregir días anteriores.</li>
       <li>En la ficha de cada niño sale su recuento de los últimos 7 días. Se guarda 120 días.</li></ul>`)}
@@ -1564,6 +1574,7 @@ const ACCIONES = {
   pegarTeams: () => abrirPegarTeams(),
   mensajeTeams: d => abrirMensajeTeams(nino(d.id)),
   recTipo: d => { S.recTipo = d.k; S.recVista = 'camas'; render(); },
+  recTurno: d => { S.recTurno = d.t; render(); },
   recVista: () => { S.recVista = S.recVista === 'tabla' ? 'camas' : 'tabla'; render(); },
   recDia: d => { const n = addDays(S.recFecha, Number(d.d)); if (n <= hoyISO()) { S.recFecha = n; render(); } },
   recHoy: () => { S.recFecha = hoyISO(); render(); },
@@ -1581,7 +1592,8 @@ const ACCIONES = {
     const f = S.recFecha, ya = !!registro(f, d.id)?.[d.k];
     marcarRec(f, d.id, d.k, !ya); guardar();
     const h = registro(f, d.id)?.[d.k];
-    el.classList.toggle('on', !!h); el.textContent = h ? '✓ ' + h : '—';
+    const ico = d.k === 'u' && h ? (turno(turnoDe(registro(f, d.id)))?.ico || '✓') : '✓';
+    el.classList.toggle('on', !!h); el.textContent = h ? ico + ' ' + h : '—';
     const i = TIPOS_REC.findIndex(t => t.k === d.k), c = cuentaRec(f, d.k);
     const pie = document.querySelectorAll('.rec-tabla tfoot td')[i + 1]; if (pie) pie.innerHTML = `<strong>${c.hechos}/${c.total}</strong>`;
     const cnt = document.querySelector(`.rec-tipos [data-k="${d.k}"] .rec-cnt`); if (cnt) cnt.textContent = `${c.hechos}/${c.total}`;
