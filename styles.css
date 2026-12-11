@@ -183,6 +183,8 @@ label { display: block; font-size: 12.5px; font-weight: 600; color: var(--muted)
 dl { margin: 0; display: grid; grid-template-columns: 150px 1fr; gap: 7px 12px; font-size: 14px; }
 dt { color: var(--muted); font-weight: 550; }
 dd { margin: 0; white-space: pre-wrap; }
+.foto-ficha { margin-top: 14px; display: flex; flex-direction: column; gap: 4px; align-items: flex-start; }
+.foto-ficha img { max-width: 220px; max-height: 280px; border-radius: 10px; border: 1px solid var(--line); object-fit: contain; background: #fff; }
 table.simple { width: 100%; border-collapse: collapse; font-size: 14px; }
 table.simple td, table.simple th { text-align: left; padding: 7px 6px; border-bottom: 1px solid var(--line); }
 table.simple th { color: var(--muted); font-size: 12px; font-weight: 600; }

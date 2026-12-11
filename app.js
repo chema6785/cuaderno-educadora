@@ -532,7 +532,10 @@ function tFicha(n) {
       ${fila('Documentación', textoDocs(n))}
       ${fila('Reseñado', textoResena(n) || 'Sin indicar')}
       ${fila('Ubicación', n.ubicacion)}
-    </dl></div>
+    </dl>
+    ${n.foto ? `<div class="foto-ficha"><img src="${esc(n.foto)}" alt="Foto"><span class="muted tiny">${n.fechaFoto ? 'Foto del ' + fmtNum(n.fechaFoto) : ''}</span></div>`
+      : `<button class="btn small" style="margin-top:12px" data-action="editarNino" data-id="${n.id}">📷 Añadir foto</button>`}
+    </div>
     ${(otros => otros.trim() ? `<div class="card"><div class="card-title"><h2>Otros datos</h2></div><dl>${otros}</dl></div>` : '')(
       fila('Código / expediente', n.codigo) + fila('Edad estimada', !n.fechaNacimiento && n.edadEstimada ? n.edadEstimada + ' años' : '') +
       fila('Idiomas', n.idiomas) + fila('Nivel de español', n.nivelEspanol) + fila('Colegio / curso', n.colegio))}
@@ -669,7 +672,8 @@ function formNinoHTML(n) {
   <div class="photo-pick">
     <div id="foto-prev">${avatar(n, 'lg')}</div>
     <div class="row">
-      <label class="btn small" style="margin:0;color:var(--ink)">Elegir foto<input type="file" id="foto" accept="image/*" hidden></label>
+      ${window.api.esWeb ? '<label class="btn small primary" style="margin:0;color:#fff">📷 Hacer foto<input type="file" class="foto-in" accept="image/*" capture="environment" hidden></label>' : ''}
+      <label class="btn small" style="margin:0;color:var(--ink)">${window.api.esWeb ? 'Elegir de la galería' : 'Elegir foto'}<input type="file" class="foto-in" accept="image/*" hidden></label>
       <button type="button" class="btn small" id="quitar-foto">Quitar</button>
     </div>
   </div>
@@ -736,14 +740,20 @@ function filaDoc(d = {}) {
 
 function redimensionarFoto(file) {
   return new Promise((res, rej) => {
-    const img = new Image(), url = URL.createObjectURL(file);
+    // Se lee como data: (la política de seguridad de la página no permite imágenes blob:)
+    const img = new Image(), lector = new FileReader();
+    lector.onload = () => { img.src = lector.result; };
+    lector.onerror = rej;
     img.onload = () => {
-      const s = 320, c = document.createElement('canvas'); c.width = c.height = s;
-      const lado = Math.min(img.width, img.height);
-      c.getContext('2d').drawImage(img, (img.width - lado) / 2, (img.height - lado) / 2, lado, lado, 0, 0, s, s);
-      URL.revokeObjectURL(url); res(c.toDataURL('image/jpeg', 0.82));
+      // Se guarda entera (sin recortar), con el lado mayor a 900 px: buena calidad y poco peso
+      const k = Math.min(1, 900 / Math.max(img.width, img.height));
+      const c = document.createElement('canvas');
+      c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      res(c.toDataURL('image/jpeg', 0.85));
     };
-    img.onerror = rej; img.src = url;
+    img.onerror = rej;
+    lector.readAsDataURL(file);
   });
 }
 
@@ -753,11 +763,12 @@ function abrirFormNino(existente) {
     titulo: existente ? 'Editar ficha' : 'Nuevo niño',
     cuerpo: formNinoHTML(n),
     alAbrir: dlg => {
-      dlg.querySelector('#foto').addEventListener('change', async e => {
+      dlg.querySelectorAll('.foto-in').forEach(inp => inp.addEventListener('change', async e => {
         const f = e.target.files[0]; if (!f) return;
-        n.foto = await redimensionarFoto(f); dlg.querySelector('#foto-prev').innerHTML = avatar(n, 'lg');
-      });
-      dlg.querySelector('#quitar-foto').addEventListener('click', () => { delete n.foto; dlg.querySelector('#foto-prev').innerHTML = avatar(n, 'lg'); });
+        try { n.foto = await redimensionarFoto(f); n.fechaFoto = hoyISO(); } catch (_) { toast('No se pudo leer la imagen'); return; }
+        dlg.querySelector('#foto-prev').innerHTML = avatar(n, 'lg');
+      }));
+      dlg.querySelector('#quitar-foto').addEventListener('click', () => { delete n.foto; delete n.fechaFoto; dlg.querySelector('#foto-prev').innerHTML = avatar(n, 'lg'); });
       dlg.querySelector('#add-contacto').addEventListener('click', () => dlg.querySelector('#contactos').insertAdjacentHTML('beforeend', filaContacto()));
       dlg.querySelector('#add-doc').addEventListener('click', () => dlg.querySelector('#documentos').insertAdjacentHTML('beforeend', filaDoc()));
       dlg.addEventListener('click', e => { if (e.target.closest('[data-quitar]')) e.target.closest('.li').remove(); });
@@ -870,6 +881,7 @@ function htmlInforme(n, op) {
     .sub { color: #666; font-size: 9.5pt; margin-top: 2px; }
     table { width: 100%; border-collapse: collapse; } th, td { text-align: left; vertical-align: top; padding: 4px 6px; border-bottom: 1px solid #eee; }
     th { width: 34%; color: #555; font-weight: 600; }
+    .foto { margin-top: 10px; page-break-inside: avoid; } .foto img { max-width: 190px; max-height: 240px; border-radius: 6px; border: 1px solid #ddd; } .foto div { font-size: 8.5pt; color: #777; margin-top: 2px; }
     .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
     .goal { margin: 6px 0 10px; page-break-inside: avoid; } .bar { height: 7px; background: #efe6d6; border-radius: 9px; margin-top: 3px; } .bar i { display: block; height: 100%; background: #1f6f6b; border-radius: 9px; }
     .tag { display: inline-block; background: #efe6d6; border-radius: 9px; padding: 0 7px; font-size: 8.5pt; margin-right: 3px; }
@@ -894,7 +906,8 @@ function htmlInforme(n, op) {
       ${fila('Lugar de nacimiento', [n.lugarNacimiento, n.pais].filter(Boolean).join(', '))}${fila('Fecha de entrada', fmtNum(n.fechaLlegada))}
       ${fila('Documentación', textoDocs(n))}${fila('Reseñado', textoResena(n))}${fila('Ubicación', n.ubicacion)}
       ${fila('Código', n.codigo)}${fila('Idiomas', n.idiomas)}${fila('Nivel de español', n.nivelEspanol)}${fila('Colegio / curso', n.colegio)}
-    </table></div>
+    </table>
+    ${n.foto ? `<div class="foto"><img src="${esc(n.foto)}">${n.fechaFoto ? `<div>Foto del ${fmtNum(n.fechaFoto)}</div>` : ''}</div>` : ''}</div>
     <div><h2>Salud y cuidados</h2><table>
       ${fila('Alergias', n.alergias || 'Ninguna conocida')}${fila('Medicación', n.medicacion)}${fila('Dieta', n.dieta)}${fila('Observaciones', n.salud)}
     </table></div></div>` : ''}
