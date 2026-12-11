@@ -126,6 +126,84 @@
     desactivar: () => del('huella'),
   };
 
+  // ---------- Google Drive (solo se sube el archivo YA CIFRADO) ----------
+  const GD = 'https://www.googleapis.com', NOMBRE_DRIVE = 'cuaderno-educadora.enc';
+  function tokenGuardado() {
+    try { const t = JSON.parse(localStorage.getItem('gd-token') || 'null'); return t && t.exp > Date.now() + 60000 ? t.token : null; }
+    catch (_) { return null; }
+  }
+  // Abre la ventana de Google. Tiene que llamarse directamente al pulsar el botón (si no, el navegador la bloquea).
+  function pedirToken() {
+    return new Promise((res, rej) => {
+      const cfg = self.GOOGLE_CFG || {};
+      const estado = Array.from(crypto.getRandomValues(new Uint8Array(12)), b => b.toString(16).padStart(2, '0')).join('');
+      localStorage.removeItem('gd-token'); localStorage.removeItem('gd-error');
+      localStorage.setItem('gd-estado', estado);
+      const url = 'https://accounts.google.com/o/oauth2/v2/auth?' + new URLSearchParams({
+        client_id: cfg.webClientId, redirect_uri: new URL('oauth.html', location.href).href.split('?')[0],
+        response_type: 'token', scope: 'https://www.googleapis.com/auth/drive.file', state: estado, include_granted_scopes: 'true',
+      });
+      const w = window.open(url, 'cuaderno-google', 'width=500,height=680');
+      if (!w) return rej(new Error('popup'));
+      let iv, to;
+      const fin = (ok, v) => { clearInterval(iv); clearTimeout(to); window.removeEventListener('storage', onS); ok ? res(v) : rej(v); };
+      const mirar = () => {
+        const t = tokenGuardado(); if (t) return fin(true, t);
+        const e = localStorage.getItem('gd-error');
+        if (e) { localStorage.removeItem('gd-error'); fin(false, new Error(e)); }
+      };
+      const onS = e => { if (e.key === 'gd-token' || e.key === 'gd-error') mirar(); };
+      window.addEventListener('storage', onS);
+      iv = setInterval(mirar, 700);
+      to = setTimeout(() => fin(false, new Error('tiempo')), 5 * 60000);
+    });
+  }
+  let promesaToken = null;
+  async function gd(t, url, opt = {}) {
+    const r = await fetch(GD + url, { ...opt, headers: { ...(opt.headers || {}), Authorization: 'Bearer ' + t } });
+    if (r.status === 401) { localStorage.removeItem('gd-token'); throw new Error('reconectar'); }
+    if (!r.ok) throw new Error('drive-' + r.status);
+    return r;
+  }
+  async function buscarEnDrive(t) {
+    const q = encodeURIComponent(`name='${NOMBRE_DRIVE}' and trashed=false`);
+    const r = await gd(t, `/drive/v3/files?q=${q}&spaces=drive&orderBy=modifiedTime%20desc&fields=files(id,modifiedTime)`);
+    return (await r.json()).files?.[0] || null;
+  }
+  async function tokenDrive() {
+    const p = promesaToken || (tokenGuardado() ? Promise.resolve(tokenGuardado()) : Promise.reject(new Error('reconectar')));
+    promesaToken = null;
+    return p;
+  }
+  function cuerpoMultiparte(meta, contenido) {
+    const b = 'cuaderno' + Math.random().toString(16).slice(2);
+    return { tipo: `multipart/related; boundary=${b}`, cuerpo: `--${b}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(meta)}\r\n--${b}\r\nContent-Type: application/octet-stream\r\n\r\n${contenido}\r\n--${b}--` };
+  }
+  const drive = {
+    configurado: !!(self.GOOGLE_CFG || {}).webClientId,
+    // Llamar al principio del clic: si hace falta permiso, abre ya la ventana de Google
+    preparar: () => { if (!tokenGuardado()) { promesaToken = pedirToken(); promesaToken.catch(() => {}); } },
+    subir: async () => {
+      const t = await tokenDrive();
+      const contenido = await get('datos');
+      const f = await buscarEnDrive(t);
+      if (f) await gd(t, `/upload/drive/v3/files/${f.id}?uploadType=media`, { method: 'PATCH', headers: { 'Content-Type': 'application/octet-stream' }, body: contenido });
+      else {
+        const m = cuerpoMultiparte({ name: NOMBRE_DRIVE, mimeType: 'application/octet-stream', description: 'Copia cifrada del Cuaderno Educadora. Solo se abre con tu contraseña.' }, contenido);
+        await gd(t, '/upload/drive/v3/files?uploadType=multipart', { method: 'POST', headers: { 'Content-Type': m.tipo }, body: m.cuerpo });
+      }
+      return { ok: true };
+    },
+    bajar: async () => {
+      const t = await tokenDrive();
+      const f = await buscarEnDrive(t);
+      if (!f) return { ok: false, vacio: true };
+      const r = await gd(t, `/drive/v3/files/${f.id}?alt=media`);
+      return { ok: true, archivo: new Blob([await r.text()]), fecha: f.modifiedTime };
+    },
+    desconectar: async () => { localStorage.removeItem('gd-token'); return true; },
+  };
+
   let key = null, salt = null;
   const hoy = () => new Date().toISOString().slice(0, 10);
 
@@ -147,6 +225,7 @@
   window.api = {
     esWeb: true,
     huella,
+    drive,
     exists: async () => !!(await get('datos')),
     create: async pw => {
       if (await get('datos')) throw new Error('Ya existe un cuaderno');

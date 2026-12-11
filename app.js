@@ -73,9 +73,9 @@ function avatar(n, cls = '') {
 const nino = id => D.ninos.find(n => n.id === id);
 const notasDe = id => D.notas.filter(x => x.ninoId === id).sort((a, b) => (b.fecha + (b.creado || '')).localeCompare(a.fecha + (a.creado || '')));
 
-function toast(msg) {
+function toast(msg, ms = 2200) {
   const t = $('#toast'); t.textContent = msg; t.classList.add('show');
-  clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.remove('show'), 2200);
+  clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.remove('show'), ms);
 }
 
 // ======================= Sincronización =======================
@@ -936,6 +936,13 @@ function vAyuda() {
       <li>En el móvil puedes activar la <strong>huella</strong> en Ajustes → Seguridad.</li>
       <li>Guarda una <strong>copia</strong> a menudo (Ajustes → «Guardar copia»), sobre todo en el móvil: si se borran los datos de Chrome, se pierde lo que hay en él.</li>
       <li>Para pasar datos entre el ordenador y el móvil: «Guardar copia» en uno → pasa el archivo → «Abrir una copia…» → <strong>Combinar</strong> en el otro.</li></ul>`)}
+  ${s('☁️ Google Drive: móvil y ordenador con lo mismo', `<ol>
+      <li>En el aparato donde has escrito: Ajustes → <strong>«Subir copia a Google Drive»</strong>. La primera vez te pide entrar con tu cuenta de Google y dar permiso.</li>
+      <li>En el otro aparato: Ajustes → <strong>«Sincronizar desde Google Drive»</strong>, escribe tu contraseña y elige <strong>Combinar</strong>. Se junta lo de los dos y se vuelve a subir.</li></ol>
+      <ul><li>Se sube el archivo <strong>cifrado</strong>: en Drive verás «cuaderno-educadora.enc» y nadie puede abrirlo sin tu contraseña.</li>
+      <li>La app solo puede ver ese archivo, no tus fotos ni tus documentos.</li>
+      <li>No es automático: acuérdate de subir al terminar y de sincronizar al empezar en el otro aparato.</li>
+      <li>Usa la <strong>misma contraseña</strong> en el móvil y en el ordenador.</li></ul>`)}
   ${s('❓ Preguntas frecuentes', `
       <p><strong>Un niño se ha ido del centro.</strong> En su ficha → pestaña Ficha → «Registrar salida». Pasa a «Han salido» y no se borra nada.</p>
       <p><strong>¿Puedo borrar a un niño?</strong> Sí, en su ficha. Antes, saca un informe PDF si lo puedes necesitar.</p>
@@ -975,6 +982,17 @@ function vAjustes() {
       <button class="btn" data-action="importar">Abrir una copia…</button>
       ${window.api.dataFolder ? '<button class="btn" data-action="carpeta">Abrir carpeta de datos</button>' : ''}
     </div>
+  </div>
+  <div class="card" style="max-width:720px">
+    <div class="card-title"><h2>Google Drive</h2></div>
+    ${window.api.drive?.configurado ? `
+    <p class="muted" style="margin-top:0">Para tener lo mismo en el móvil y en el ordenador. A tu Google Drive solo se sube el archivo <strong>cifrado</strong>: sin tu contraseña nadie puede leerlo, tampoco Google. La app solo puede ver ese archivo, no el resto de tu Drive.</p>
+    <div class="row">
+      <button class="btn primary" data-action="driveSubir">☁️⬆ Subir copia a Google Drive</button>
+      <button class="btn" data-action="driveBajar">🔄 Sincronizar desde Google Drive</button>
+    </div>
+    <p class="muted tiny" style="margin:10px 0 0">${a.driveSubida ? `Última subida desde aquí: ${esc(new Date(a.driveSubida).toLocaleString('es-ES', { dateStyle: 'short', timeStyle: 'short' }))}. ` : ''}Cuando termines de escribir, pulsa «Subir». En el otro aparato, pulsa «Sincronizar»: se combina sin perder nada y se vuelve a subir. · <a href="#" data-action="driveDesconectar">Desconectar</a></p>`
+    : `<p class="muted" style="margin:0">La conexión con Google Drive todavía no está activada en esta versión.</p>`}
   </div>
   <div class="card" style="max-width:720px">
     <div class="card-title"><h2>Pasar datos entre el ordenador y el móvil</h2></div>
@@ -1495,9 +1513,60 @@ const ACCIONES = {
   exportar: async () => { await guardarYa(); const r = await window.api.exportBackup(); if (r) toast(window.api.esWeb ? 'Copia guardada en Descargas' : 'Copia guardada'); },
   importar: async () => {
     const file = await window.api.pickBackup(); if (!file) return;
+    abrirImportar(file);
+  },
+  driveSubir: async () => {
+    const drv = window.api.drive;
+    drv.preparar();
+    await guardarYa();
+    toast('Subiendo a Google Drive…');
+    const r = await llamarDrive(() => drv.subir());
+    if (!r.ok) return toast(errorDrive(r.error), 7000);
+    D.ajustes.driveSubida = new Date().toISOString(); guardar();
+    toast('✅ Copia subida a Google Drive');
+    if (S.view === 'ajustes') render();
+  },
+  driveBajar: async () => {
+    const drv = window.api.drive;
+    drv.preparar();
+    toast('Buscando la copia en Google Drive…');
+    const r = await llamarDrive(() => drv.bajar());
+    if (!r.ok) return toast(r.vacio ? 'Todavía no hay ninguna copia en tu Google Drive. Súbela primero desde el otro aparato.' : errorDrive(r.error), 7000);
+    abrirImportar(r.archivo, {
+      titulo: 'Sincronizar desde Google Drive',
+      aviso: `Copia de Google Drive subida el ${new Date(r.fecha).toLocaleString('es-ES', { dateStyle: 'short', timeStyle: 'short' })}.`,
+      // Tras combinar, se vuelve a subir para que el otro aparato también lo tenga todo
+      despues: async modo => {
+        if (modo !== 'combinar') return;
+        const s = await llamarDrive(() => drv.subir());
+        if (s.ok) { D.ajustes.driveSubida = new Date().toISOString(); guardar(); }
+      },
+    });
+  },
+  driveDesconectar: () => confirmar('Desconectar Google Drive', 'La próxima vez que subas o sincronices te pedirá entrar otra vez con tu cuenta de Google. La copia que ya está en Drive no se borra.', 'Desconectar', async () => {
+    await window.api.drive.desconectar(); toast('Google Drive desconectado');
+  }),
+  carpeta: () => window.api.dataFolder(),
+};
+
+async function llamarDrive(fn) {
+  try { return await fn(); } catch (e) { return { ok: false, error: e && e.message }; }
+}
+function errorDrive(e) {
+  e = String(e || '');
+  if (/popup/.test(e)) return 'El navegador ha bloqueado la ventana de Google. Permite las ventanas emergentes y vuelve a pulsar.';
+  if (/reconectar/.test(e)) return 'Hay que volver a conectar con Google: pulsa el botón otra vez.';
+  if (/access_denied|cancel/.test(e)) return 'No se ha dado permiso en Google.';
+  if (/tiempo/.test(e)) return 'Se ha tardado demasiado en entrar en Google. Vuelve a probar.';
+  if (/drive-403/.test(e)) return 'Google no ha dado permiso para guardar en Drive. Desconecta y vuelve a conectar marcando la casilla de Drive.';
+  if (/red|fetch|network/i.test(e)) return 'Sin conexión a internet. Prueba cuando tengas cobertura o wifi.';
+  return 'No se ha podido conectar con Google Drive (' + e + ').';
+}
+
+function abrirImportar(file, { titulo = 'Abrir una copia', aviso = '', despues } = {}) {
     modal({
-      titulo: 'Abrir una copia', ok: 'Continuar',
-      cuerpo: `
+      titulo, ok: 'Continuar',
+      cuerpo: `${aviso ? `<p class="muted" style="margin-top:0">${esc(aviso)}</p>` : ''}
         <div class="field"><label>Contraseña con la que se hizo la copia</label><input type="password" name="pw"></div>
         <div class="section-label">¿Qué hacer con los datos?</div>
         <label class="check" style="margin-bottom:10px;align-items:flex-start"><input type="radio" name="modo" value="combinar" checked>
@@ -1519,12 +1588,12 @@ const ACCIONES = {
           D = data; normalizar(); await window.api.save(D);
           toast(st.nuevos + st.actualizados + st.borrados ? `Combinado: ${st.nuevos} nuevos, ${st.actualizados} actualizados, ${st.borrados} borrados` : 'Ya estaba todo al día');
         }
+        const modo = dlg.querySelector('[name=modo]:checked').value;
         S.view = 'inicio'; render();
+        if (despues) despues(modo);
       },
     });
-  },
-  carpeta: () => window.api.dataFolder(),
-};
+}
 
 window.addEventListener('beforeunload', () => { if (D) window.api.save(D); });
 
