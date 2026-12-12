@@ -991,59 +991,49 @@ function tarjetaAvisos() {
 }
 
 // ======================= Parte diario en papel (A4 apaisado) =======================
-// Columnas de escribir anchas, casillas de marcar estrechas y sin cuadraditos, filas altas.
+// Diseño elegido por la educadora: cabecera azul, casillas pequeñas, filas cebreadas.
 // filas: [{cama, nombre, movil, marcas:{d,f,a,m,c,um,ut,e,p}}]
-function htmlParte({ fecha = '', filas = [], centro = '', modulo = '' } = {}) {
-  const fechaTxt = fecha ? fmtNum(fecha) : '____ / ____ / ________';
-  const dia = fecha ? fmtFecha(fecha, true).split(',')[0] : '';
-  const COLS = [['d', 'Desay.'], ['f', 'Fruta'], ['a', 'Comida'], ['m', 'Merien.'], ['c', 'Cena'], ['um', 'Mañana'], ['ut', 'Tarde'], ['e', 'Entrega'], ['p', 'Recog.']];
-  const hayMarcas = filas.some(r => r.marcas && Object.values(r.marcas).some(Boolean));
-  const tot = k => { const c = filas.filter(r => r.marcas?.[k]).length; return hayMarcas && c ? c : ''; };
-  const marca = (r, k) => `<td class="ck ${['d', 'um', 'e'].includes(k) ? 'g' : ''}">${r.marcas?.[k] ? '✓' : ''}</td>`;
-  const fila = r => `<tr><td class="cama">${esc(r.cama || '')}</td><td class="nom">${esc(r.nombre || '')}</td><td class="mov">${esc(r.movil || '')}</td>
-    ${COLS.slice(0, 7).map(([k]) => marca(r, k)).join('')}<td class="limp g"></td>${COLS.slice(7).map(([k]) => marca(r, k)).join('')}</tr>`;
+function htmlParte({ fecha = '', filas = [], modulo = '' } = {}) {
+  const fechaTxt = fecha ? `${fmtNum(fecha)} <span class="dia">(${esc(fmtFecha(fecha, true).split(',')[0])})</span>` : '_____ / _____ / ________';
+  const COLS = [['d', 'Desayuno'], ['f', 'Fruta'], ['a', 'Comida'], ['m', 'Merienda'], ['c', 'Cena'], ['um', 'Ducha<br>mañana'], ['ut', 'Ducha<br>tarde'], ['e', 'Entrega<br>móvil'], ['p', 'Recogida<br>móvil']];
+  const caja = si => `<span class="box${si ? ' si' : ''}">${si ? '✓' : ''}</span>`;
+  const marca = (r, k) => `<td class="ck">${caja(r.marcas?.[k])}</td>`;
+  const fila = r => `<tr><td class="cama">${esc(r.cama || '')}</td><td>${esc(r.nombre || '')}</td><td>${esc(r.movil || '')}</td>
+    ${COLS.slice(0, 7).map(([k]) => marca(r, k)).join('')}<td></td>${COLS.slice(7).map(([k]) => marca(r, k)).join('')}</tr>`;
+  const th = t => `<th class="pq">${t}</th>`;
   return `<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><title>Control diario ${fecha}</title><style>
-  @page { size: A4 landscape; margin: 7mm 8mm; }
-  * { box-sizing: border-box; }
-  body { font-family: "Segoe UI", Arial, sans-serif; color: #111; margin: 0; font-size: 9pt; }
-  .cab { display: flex; align-items: flex-end; gap: 6mm; margin-bottom: 2.5mm; }
-  .cab h1 { font-size: 13pt; margin: 0; flex: 1; letter-spacing: .2px; }
-  .cab h1 small { display: block; font-size: 8.5pt; font-weight: 400; color: #555; }
-  .dato { font-size: 10pt; white-space: nowrap; } .dato b { font-weight: 600; }
-  .linea { display: inline-block; border-bottom: 1px solid #333; min-width: 48mm; height: 5mm; vertical-align: bottom; }
-  .leyenda { font-size: 8pt; color: #333; margin: 0 0 2mm; }
+  @page { size: A4 landscape; margin: 8mm 9mm; }
+  * { box-sizing: border-box; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  body { font-family: "Segoe UI", Roboto, Arial, sans-serif; color: #222; margin: 0; font-size: 9pt; }
+  .cab { display: flex; align-items: flex-end; justify-content: space-between; gap: 6mm; border-bottom: 2px solid #1f3a5f; padding-bottom: 1.5mm; margin-bottom: 2.5mm; }
+  .cab h1 { font-size: 14pt; margin: 0; color: #1f3a5f; font-weight: 700; letter-spacing: .2px; }
+  .cab h1 small { font-size: 9pt; font-weight: 400; color: #555; margin-left: 3mm; }
+  .fecha { font-size: 9.5pt; font-weight: 700; white-space: nowrap; } .fecha .dia { font-weight: 400; color: #555; }
   table { width: 100%; border-collapse: collapse; table-layout: fixed; }
   thead { display: table-header-group; }
-  th { font-size: 8pt; font-weight: 700; background: #e9e9e9; border: 1px solid #555; padding: 1mm .5mm; line-height: 1.1; }
-  th.grupo { font-size: 8.5pt; letter-spacing: .06em; background: #d6d6d6; }
-  td { border: 1px solid #888; height: 7.4mm; padding: 0 1.5mm; font-size: 10pt; overflow: hidden; white-space: nowrap; }
+  th { background: #1f3a5f; color: #fff; font-size: 8.5pt; font-weight: 700; border: 1px solid #c5cfda; padding: 1.4mm .5mm; line-height: 1.15; }
+  th.pq { font-size: 6.8pt; }
+  td { border: 1px solid #c5cfda; height: 6.5mm; padding: 0 1.5mm; font-size: 9.5pt; overflow: hidden; white-space: nowrap; }
   tr { page-break-inside: avoid; }
-  tbody tr:nth-child(even) td { background: #f4f4f4; }
-  td.cama { font-weight: 700; text-align: center; font-size: 10.5pt; padding: 0; }
-  td.ck { text-align: center; font-size: 12pt; padding: 0; color: #1f6f6b; }
-  .g { border-left: 2.2px solid #222 !important; }
-  tfoot td { background: #e9e9e9 !important; font-weight: 700; font-size: 8.5pt; height: 7mm; }
-  tfoot { display: table-row-group; }
-  tfoot td.obs { height: 15mm; vertical-align: top; padding-top: 1mm; background: #fff !important; font-size: 9pt; }
-  * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  tbody tr:nth-child(even) td { background: #eef2f6; }
+  td.cama { text-align: center; font-weight: 700; padding: 0; }
+  td.ck { text-align: center; padding: 0; }
+  .box { display: inline-block; width: 3.6mm; height: 3.6mm; border: 1px solid #555; background: #fff; vertical-align: middle; line-height: 3.4mm; font-size: 8pt; font-weight: 700; color: #1f3a5f; text-align: center; }
+  .pie { page-break-inside: avoid; margin-top: 5mm; }
+  .obs { display: flex; align-items: flex-end; gap: 3mm; font-weight: 700; font-size: 9pt; }
+  .obs span { flex: 1; border-bottom: 1px solid #c5cfda; height: 5mm; }
+  .obs2 { border-bottom: 1px solid #c5cfda; height: 7mm; }
+  .ley { margin-top: 3mm; font-size: 8pt; color: #444; display: flex; align-items: center; gap: 1.5mm; }
   </style></head><body>
-  <div class="cab">
-    <h1>Control diario · Alimentación, duchas, limpieza y móviles${centro || modulo ? `<small>${esc([centro, modulo].filter(Boolean).join(' · '))}</small>` : ''}</h1>
-    <div class="dato"><b>Fecha:</b> ${fechaTxt}${dia ? ` (${esc(dia)})` : ''}</div>
-    <div class="dato"><b>Turno / educador/a:</b> <span class="linea"></span></div>
-  </div>
-  <p class="leyenda">Marca en la casilla: <b>✓</b> hecho · <b>✗</b> no lo hace / lo rechaza · <b>A</b> ausente. En «Limpieza» escribe el nombre de quien se encarga.</p>
+  <div class="cab"><h1>CONTROL DIARIO – ALIMENTACIÓN, DUCHAS, LIMPIEZA Y MÓVILES${modulo ? `<small>${esc(modulo)}</small>` : ''}</h1>
+    <div class="fecha">Fecha: ${fechaTxt}</div></div>
   <table>
-    <colgroup><col style="width:5%"><col style="width:20%"><col style="width:13%">${'<col style="width:4.1%">'.repeat(7)}<col style="width:14.5%"><col style="width:4.6%"><col style="width:4.6%"></colgroup>
-    <thead>
-      <tr><th rowspan="2">Hab. /<br>cama</th><th rowspan="2">Nombre del menor</th><th rowspan="2">Móvil / modelo</th>
-        <th colspan="5" class="grupo g">COMIDAS</th><th colspan="2" class="grupo g">DUCHA</th><th rowspan="2" class="g">Limpieza<br>(nombre)</th><th colspan="2" class="grupo g">MÓVIL</th></tr>
-      <tr>${COLS.slice(0, 7).map(([k, t]) => `<th class="${['d', 'um'].includes(k) ? 'g' : ''}">${t}</th>`).join('')}${COLS.slice(7).map(([k, t]) => `<th class="${k === 'e' ? 'g' : ''}">${t}</th>`).join('')}</tr>
-    </thead>
+    <colgroup><col style="width:6.4%"><col style="width:19.4%"><col style="width:14.2%">${'<col style="width:4.6%">'.repeat(7)}<col style="width:15.2%"><col style="width:4.6%"><col style="width:4.6%"></colgroup>
+    <thead><tr><th>Hab./<br>Cama</th><th>Nombre del menor</th><th>Móvil / modelo</th>${COLS.slice(0, 7).map(([, t]) => th(t)).join('')}<th>Limpieza (nombre)</th>${COLS.slice(7).map(([, t]) => th(t)).join('')}</tr></thead>
     <tbody>${filas.map(fila).join('')}</tbody>
-    <tfoot><tr><td colspan="3" style="text-align:right">TOTAL ✓</td>${COLS.slice(0, 7).map(([k]) => `<td class="ck ${['d', 'um'].includes(k) ? 'g' : ''}">${tot(k)}</td>`).join('')}<td class="g"></td><td class="ck g">${tot('e')}</td><td class="ck">${tot('p')}</td></tr>
-      <tr><td colspan="13" class="obs">Observaciones:</td></tr></tfoot>
   </table>
+  <div class="pie"><div class="obs">Observaciones: <span></span></div><div class="obs2"></div>
+    <div class="ley">${caja(false)} = realizado / comprobado. La columna «Limpieza» queda libre para escribir el nombre de la persona responsable.</div></div>
   </body></html>`;
 }
 function abrirParte() {
@@ -1081,7 +1071,7 @@ function abrirParte() {
         for (const n of ninos.filter(n => !n.ubicacion)) filas.push(filaN(n));
       } else ninos.forEach(n => filas.push(filaN(n)));
       for (let i = 0; i < blanco; i++) filas.push({});
-      const html = htmlParte({ fecha: f, filas, centro: D.ajustes.centro || '', modulo: mod ? `${mod.nombre} (literas ${mod.desde}–${mod.hasta})` : '' });
+      const html = htmlParte({ fecha: f, filas, modulo: mod ? `${mod.nombre} (literas ${mod.desde}–${mod.hasta})` : '' });
       const r = await window.api.pdf(html, `Parte diario ${f}.pdf`, { landscape: true });
       if (r) toast('Parte generado');
     },
