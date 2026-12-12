@@ -474,3 +474,32 @@ dialog::backdrop { background: rgba(20, 30, 30, .45); }
 #brand-centro { font-size: 11.5px; font-weight: 500; color: #9dbcb9; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 160px; }
 #brand-centro:empty { display: none; }
 .centro-txt { color: var(--teal-dark); font-weight: 600; }
+
+/* ---- Tratamientos y tomas de medicación ---- */
+.trat { display: flex; gap: 10px; align-items: flex-start; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.trat:last-child { border-bottom: 0; }
+.trat.fin { opacity: .65; }
+.trat-txt { flex: 1; min-width: 0; line-height: 1.45; }
+.trat-acc { display: flex; gap: 4px; align-items: center; flex: none; }
+.med-grupo.ahora { border-left: 4px solid var(--teal); }
+.med-grupo.tarde { border-left: 4px solid var(--coral); }
+.med-grupo.hecha { opacity: .8; }
+.med-fila { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.med-fila:last-child { border-bottom: 0; }
+.med-fila.si { background: linear-gradient(90deg, var(--teal-soft), transparent 60%); }
+.med-fila.no { background: linear-gradient(90deg, var(--coral-soft), transparent 60%); }
+.med-foto { width: 46px; height: 46px; border-radius: 50%; object-fit: cover; flex: none; }
+.med-quien { flex: 1; min-width: 0; }
+.med-quien a { color: inherit; font-weight: 600; }
+.med-que { font-size: 13.5px; margin-top: 2px; }
+.med-estado { flex: none; }
+.med-acc { display: flex; gap: 6px; flex: none; }
+.rec-tipos .med-alerta .rec-cnt { background: var(--coral); color: #fff; opacity: 1; padding: 0 6px; border-radius: 9px; }
+@media (max-width: 600px) {
+  .med-fila { flex-wrap: wrap; }
+  .med-quien { flex-basis: calc(100% - 60px); }
+  .med-estado { order: 3; margin-left: 58px; }
+  .med-estado .chip { white-space: normal; }
+  .med-acc { order: 4; margin-left: auto; }
+  .med-acc .btn { padding: 10px 14px; }
+}
