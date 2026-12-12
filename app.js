@@ -284,12 +284,13 @@ function renderQuieto() {
 function render() {
   document.querySelectorAll('.nav').forEach(b => b.classList.toggle('active', b.dataset.nav === (S.view === 'nino' ? 'ninos' : S.view)));
   const v = $('#view');
-  const vistas = { inicio: vInicio, ninos: vNinos, nino: vNino, recuento: vRecuento, horario: vHorario, agenda: vAgenda, ayuda: vAyuda, ajustes: vAjustes };
+  const vistas = { inicio: vInicio, ninos: vNinos, nino: vNino, recuento: vRecuento, pictos: vPictos, horario: vHorario, agenda: vAgenda, ayuda: vAyuda, ajustes: vAjustes };
   v.innerHTML = (vistas[S.view] || vInicio)();
   $('#brand-centro').textContent = D?.ajustes?.centro || '';
   if (S.view === 'nino') montarNino();
   if (S.view === 'ninos') montarNinos();
   if (S.view === 'ajustes') pintarHuella();
+  if (S.view === 'pictos') montarPictos();
   // Al entrar en el horario, bajar hasta lo que toca ahora
   if (S.view === 'horario' && render.ultima !== 'horario') setTimeout(() => ($('.hz.ahora') || $('.hz.sig'))?.scrollIntoView({ block: 'center' }), 30);
   render.ultima = S.view;
@@ -1416,6 +1417,111 @@ function htmlTratInforme(n, op) {
   return `<h2>Tratamientos</h2><table>${filas}</table>`;
 }
 
+// ======================= Pictogramas (ARASAAC) para comunicarse =======================
+// Los pictogramas van dentro de la app (app/pictos/), así funciona sin internet y no se envía nada.
+// Pictogramas: Sergio Palao. Origen: ARASAAC (https://arasaac.org). Licencia: CC (BY-NC-SA). Propiedad: Gobierno de Aragón (España).
+const PICTOS_OK = typeof PICTOS !== 'undefined';
+const pictoPorId = id => PICTOS_OK && PICTOS.find(p => p.id === id);
+const pictoPorTexto = es => PICTOS_OK && PICTOS.find(p => p.es === es);
+const imgPicto = p => `${window.PICTO_BASE || ''}pictos/${p.id}.png`;
+const CREDITO_ARASAAC = 'Pictogramas: Sergio Palao. Origen: ARASAAC (https://arasaac.org). Licencia: CC (BY-NC-SA). Propiedad: Gobierno de Aragón (España).';
+// Pictograma para cada actividad del horario
+function pictoActividad(txt) {
+  const s = sinTildes(txt);
+  const m = [[/desayun/, 'Desayuno'], [/merienda/, 'Merienda'], [/comida|almuerz/, 'Comida'], [/cena/, 'Cena'], [/duch/, 'Ducharse'], [/despert/, 'Despertarse'],
+    [/siesta|descanso/, 'Siesta'], [/refuerzo|clase|formativ|estudi/, 'Clase'], [/colegio/, 'Colegio'], [/deporte|futbol|gimnas/, 'Deporte'], [/taller|manualidad/, 'Taller'],
+    [/ocio|jugar|juego/, 'Jugar'], [/movil/, 'Móvil'], [/higien/, 'Lavarse los dientes'], [/dormir|noche/, 'Dormir'], [/camas|orden/, 'Hacer la cama']];
+  const r = m.find(([re]) => re.test(s));
+  return r ? pictoPorTexto(r[1]) : null;
+}
+
+// ---- Voz (la del propio dispositivo; sin internet si tiene voces instaladas) ----
+const vozDe = lang => (window.speechSynthesis?.getVoices() || []).find(v => v.lang.toLowerCase().startsWith(lang));
+window.speechSynthesis?.addEventListener?.('voiceschanged', () => { if (S.view === 'pictos') pintarFrase(); });
+function hablar(texto, lang = 'es') {
+  if (!window.speechSynthesis || !texto) return;
+  speechSynthesis.cancel();
+  const u = new SpeechSynthesisUtterance(texto);
+  const v = vozDe(lang); if (v) u.voice = v;
+  u.lang = v?.lang || (lang === 'ar' ? 'ar-SA' : lang === 'fr' ? 'fr-FR' : 'es-ES');
+  u.rate = 0.9;
+  speechSynthesis.speak(u);
+}
+const textoFrase = (lang = 'es') => (S.frase || []).map(id => pictoPorId(id)?.[lang]).filter(Boolean).join(lang === 'ar' ? ' ، ' : ', ');
+
+function tilePicto(p, grande) {
+  const otros = D.ajustes.picIdiomas !== false;
+  return `<button class="picto ${grande ? 'grande' : ''}" data-action="pictoAdd" data-id="${p.id}" title="${esc(p.es)}">
+    <img src="${imgPicto(p)}" alt="${esc(p.es)}" loading="lazy">
+    <b>${esc(p.es)}</b>${otros && (p.ar || p.fr) ? `<span class="picto-otros"><span dir="rtl" lang="ar">${esc(p.ar)}</span>${p.ar && p.fr ? ' · ' : ''}<span lang="fr">${esc(p.fr)}</span></span>` : ''}</button>`;
+}
+function htmlFrase() {
+  const f = S.frase || [];
+  return `<div class="frase-items">${f.length ? f.map((id, i) => { const p = pictoPorId(id); return p ? `<button class="frase-item" data-action="pictoQuitar" data-i="${i}" title="Quitar"><img src="${imgPicto(p)}" alt=""><span>${esc(p.es)}</span></button>` : ''; }).join('')
+      : '<span class="muted">Toca los pictogramas para formar una frase. Luego pulsa «Enseñar» para mostrársela en grande.</span>'}</div>
+    <div class="frase-acc">
+      <button class="btn primary" data-action="pictoEnsenar" ${f.length ? '' : 'disabled'}>⛶ Enseñar</button>
+      <button class="btn" data-action="pictoHablar" ${f.length && window.speechSynthesis ? '' : 'disabled'}>🔊 Leer</button>
+      <button class="btn" data-action="pictoBorrarUno" ${f.length ? '' : 'disabled'} title="Quitar el último">⌫</button>
+      <button class="btn" data-action="pictoBorrar" ${f.length ? '' : 'disabled'} title="Borrar la frase">✕</button>
+    </div>`;
+}
+function pintarFrase() { const el = $('#frase'); if (el) el.innerHTML = htmlFrase(); }
+
+function vPictos() {
+  if (!PICTOS_OK) return '<div class="card empty">No se han encontrado los pictogramas.</div>';
+  S.picCat ||= 'basico'; S.picVista ||= 'tablero'; S.frase ||= [];
+  const cab = `<div class="view-head"><div><h1>Pictogramas</h1><p class="muted" style="margin:4px 0 0">Para entenderte con los niños que todavía no hablan español.</p></div>
+    <div class="actions"><div class="seg"><button class="${S.picVista === 'tablero' ? 'on' : ''}" data-action="picVista" data-v="tablero">💬 Tablero</button><button class="${S.picVista === 'horario' ? 'on' : ''}" data-action="picVista" data-v="horario">🕘 Horario con pictogramas</button></div></div></div>`;
+  const pie = `<p class="muted tiny picto-credito">${esc(CREDITO_ARASAAC)}</p>`;
+  if (S.picVista === 'horario') {
+    const h = horario(), min = ahoraMin();
+    return cab + `<p class="muted" style="margin-top:0">Enséñaselo para que sepa qué toca a cada hora. «⛶ Enseñar» lo muestra a pantalla completa.</p>
+      <div class="row" style="margin-bottom:12px"><button class="btn primary" data-action="horarioEnsenar">⛶ Enseñar el horario</button></div>
+      <div class="horario-pictos">${h.map(x => { const p = pictoActividad(x.txt), ahora = min >= aMin(x.ini) && min < aMin(x.fin);
+        return `<div class="hp ${ahora ? 'ahora' : min >= aMin(x.fin) ? 'pasado' : ''}"><div class="hp-hora">${x.ini}</div>${p ? `<img src="${imgPicto(p)}" alt="">` : `<div class="hp-ico">${iconoActividad(x.txt)}</div>`}
+          <div class="hp-txt"><b>${esc(x.txt)}</b>${p && D.ajustes.picIdiomas !== false ? `<span class="picto-otros">${[p.ar && `<span dir="rtl" lang="ar">${esc(p.ar)}</span>`, p.fr && `<span lang="fr">${esc(p.fr)}</span>`].filter(Boolean).join(' · ')}</span>` : ''}${ahora ? '<span class="hz-etq">AHORA</span>' : ''}</div></div>`; }).join('')}</div>${pie}`;
+  }
+  const q = sinTildes(S.picBusca || '').trim();
+  const lista = q ? PICTOS.filter(p => sinTildes(`${p.es} ${p.fr}`).includes(q) || p.ar.includes(S.picBusca.trim())) : PICTOS.filter(p => p.cat === S.picCat);
+  return cab + `
+  <div class="card frase" id="frase">${htmlFrase()}</div>
+  <div class="row picto-filtros">
+    <input type="search" id="picto-busca" placeholder="🔎 Buscar (español, francés o árabe)…" value="${esc(S.picBusca || '')}">
+    <label class="check tiny"><input type="checkbox" data-action="picIdiomas" ${D.ajustes.picIdiomas !== false ? 'checked' : ''}> Árabe y francés</label>
+    <label class="check tiny"><input type="checkbox" data-action="picVoz" ${D.ajustes.picVoz ? 'checked' : ''}> Leer en voz alta al tocar</label>
+  </div>
+  ${q ? '' : `<div class="seg picto-cats">${Object.entries(PICTO_CATS).map(([k, t]) => `<button class="${k === S.picCat ? 'on' : ''}" data-action="picCat" data-k="${k}">${t}</button>`).join('')}</div>`}
+  <div class="picto-grid">${lista.length ? lista.map(p => tilePicto(p)).join('') : '<div class="empty">No hay ninguno con esa palabra.</div>'}</div>
+  ${pie}`;
+}
+function montarPictos() {
+  const b = $('#picto-busca');
+  if (b) b.addEventListener('input', () => {
+    S.picBusca = b.value; const pos = b.selectionStart;
+    render(); const nb = $('#picto-busca'); nb.focus(); nb.setSelectionRange(pos, pos);
+  });
+}
+// Pantalla completa para enseñar al niño (se cierra tocando)
+function ensenarPictos(items, titulo = '') {
+  const capa = document.createElement('div');
+  capa.className = 'picto-full';
+  const ar = vozDe('ar'), fr = vozDe('fr');
+  capa.innerHTML = `${titulo ? `<div class="pf-titulo">${esc(titulo)}</div>` : ''}
+    <div class="pf-items ${items.length > 4 ? 'muchos' : ''}">${items.map(({ p, extra, texto }) => `<div class="pf-item">${extra ? `<div class="pf-extra">${esc(extra)}</div>` : ''}${p ? `<img src="${imgPicto(p)}" alt="">` : ''}
+      <b>${esc(texto || p?.es || '')}</b>${p && D.ajustes.picIdiomas !== false ? `<span dir="rtl" lang="ar">${esc(p.ar)}</span><span lang="fr">${esc(p.fr)}</span>` : ''}</div>`).join('')}</div>
+    <div class="pf-acc">
+      ${window.speechSynthesis ? `<button class="btn" data-l="es">🔊 Español</button>${ar ? '<button class="btn" data-l="ar">🔊 عربي</button>' : ''}${fr ? '<button class="btn" data-l="fr">🔊 Français</button>' : ''}` : ''}
+      <button class="btn primary" data-cerrar>✕ Cerrar</button></div>`;
+  capa.addEventListener('click', e => {
+    const l = e.target.closest('[data-l]');
+    if (l) { hablar(items.map(x => x.p?.[l.dataset.l]).filter(Boolean).join(l.dataset.l === 'ar' ? ' ، ' : ', '), l.dataset.l); return; }
+    if (e.target.closest('[data-cerrar]') || e.target === capa) { capa.remove(); try { document.fullscreenElement && document.exitFullscreen(); } catch (_) {} }
+  });
+  document.body.appendChild(capa);
+  try { capa.requestFullscreen?.().catch(() => {}); } catch (_) {}
+}
+
 // ======================= Pegar ficha de ingreso desde Teams =======================
 // Entiende textos tipo: «nombre: adam atlantida, fecha nacimiento: 05/09/2012, lugar de nacimiento: fes,
 // fecha de entrada: 01/12/2026, documentación: pasaporte, reseñado: si, ubicación: 54a». Varios niños = varios «nombre:».
@@ -1769,6 +1875,14 @@ function vAyuda() {
       <li><strong>Avisos:</strong> en Ajustes → Avisos, marca «Tomas de medicación» y avisará a la hora de cada toma (el aviso no dice nombres ni medicamentos).</li>
       <li>Cuando acabe, pulsa <strong>«Terminar»</strong>: queda en el historial y en los informes. «🗑» lo borra del todo con sus tomas.</li>
       <li>En el <strong>informe PDF</strong> puedes incluir los tratamientos del periodo con cuántas tomas se dieron y cuáles no.</li></ul>`)}
+  ${s('💬 Pictogramas para comunicarse', `<p>Para entenderte con los niños que todavía no hablan español. Son pictogramas de <strong>ARASAAC</strong> y van dentro de la app: funcionan sin internet.</p><ol>
+      <li>Entra en <strong>Pictos</strong>. Elige un tema arriba (Básico, Necesito, Cómo me siento, Salud…) o busca una palabra en español, francés o árabe.</li>
+      <li>Toca los pictogramas para formar una frase (ej.: <em>Me duele</em> + <em>Dolor de barriga</em>). Si te equivocas, toca el pictograma en la frase para quitarlo.</li>
+      <li>Pulsa <strong>«⛶ Enseñar»</strong>: sale en grande, con el texto en español, árabe y francés, para enseñárselo al niño. Él también puede señalar uno para decirte lo que quiere.</li></ol>
+      <ul><li><strong>🔊 Leer</strong> lo dice en voz alta en español (y en árabe o francés si el móvil tiene esas voces instaladas).</li>
+      <li><strong>Horario con pictogramas:</strong> el horario del centro con un dibujo en cada actividad, para que sepan qué toca. «⛶ Enseñar el horario» lo pone a pantalla completa.</li>
+      <li>Las traducciones son las de ARASAAC (árabe estándar): puede que algún niño hable solo darija o tamazight y no lea árabe; el dibujo es lo que más ayuda.</li></ul>
+      <p class="muted tiny">${esc(CREDITO_ARASAAC)}</p>`)}
   ${s('🛏 Camas y literas', `<p>Cada litera tiene un número y dos camas: <strong>A arriba</strong> y <strong>B abajo</strong> (54A, 54B). En <strong>Niños → «🛏 Por cama»</strong> los ves agrupados por litera, con las camas libres. Si pones una cama ya ocupada, la app avisa.</p>
       <p>En <strong>Ajustes → Camas del centro</strong> pon cuántas literas hay (y las camas fuera de uso, si hay). Así la app te dice cuántas <strong>camas libres</strong> quedan (en Inicio y en Niños), te las sugiere al dar de alta a un niño y tienes un <strong>mapa de camas</strong>: tocando una libre das de alta a un niño directamente en ella.</p>`)}
   ${s('📋 Pegar desde Teams', `<p>Si el ingreso llega como mensaje de Teams:</p><ol>
@@ -2296,6 +2410,22 @@ const ACCIONES = {
   mensajeTeams: d => abrirMensajeTeams(nino(d.id)),
   recTipo: d => { S.recTipo = d.k; S.recVista = 'camas'; S.recForzarMovil = false; render(); },
   recTurno: d => { S.recTurno = d.t; render(); },
+  pictoAdd: d => {
+    S.frase ||= [];
+    if (S.frase.length >= 10) return toast('Máximo 10 pictogramas en la frase');
+    S.frase.push(Number(d.id)); pintarFrase();
+    if (D.ajustes.picVoz) hablar(pictoPorId(Number(d.id))?.es);
+  },
+  pictoQuitar: d => { S.frase.splice(Number(d.i), 1); pintarFrase(); },
+  pictoBorrarUno: () => { S.frase.pop(); pintarFrase(); },
+  pictoBorrar: () => { S.frase = []; pintarFrase(); },
+  pictoHablar: () => hablar(textoFrase()),
+  pictoEnsenar: () => ensenarPictos(S.frase.map(id => ({ p: pictoPorId(id) }))),
+  horarioEnsenar: () => ensenarPictos(horario().map(x => ({ p: pictoActividad(x.txt), extra: x.ini, texto: x.txt })), 'Horario de hoy'),
+  picVista: d => { S.picVista = d.v; render(); },
+  picCat: d => { S.picCat = d.k; render(); },
+  picIdiomas: (d, el) => { D.ajustes.picIdiomas = el.checked; guardar(); render(); },
+  picVoz: (d, el) => { D.ajustes.picVoz = el.checked; guardar(); if (el.checked && !window.speechSynthesis) toast('Este dispositivo no permite leer en voz alta'); },
   nuevoTrat: d => abrirFormTrat(nino(d.id)),
   editarTrat: d => { const t = D.tratamientos.find(x => x.id === d.id); abrirFormTrat(nino(t.ninoId), t); },
   terminarTrat: d => {
