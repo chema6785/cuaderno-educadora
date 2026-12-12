@@ -1449,11 +1449,70 @@ function hablar(texto, lang = 'es') {
 }
 const textoFrase = (lang = 'es') => (S.frase || []).map(id => pictoPorId(id)?.[lang]).filter(Boolean).join(lang === 'ar' ? ' ، ' : ', ');
 
+// Darija (zona norte de Marruecos) — PROPUESTA para revisar con los niños. Se puede corregir en la app.
+// Escrito como lo escriben ellos en el móvil (arabizi): 3 = ع, 7 = ح, 9 = ق, ch = ش, kh = خ, gh = غ, j = ج, ou = و.
+const DARIJA = {
+  'Sí': ['iyeh', 'إيه'], 'No': ['la', 'لا'], 'Hola': ['salam', 'سلام'], 'Adiós': ['bslama', 'بسلامة'], 'Gracias': ['chokran', 'شكرا'],
+  'Por favor': ['3afak', 'عفاك'], 'Ayuda': ['3awenni', 'عاونّي'], 'No entiendo': ['ma fhemtch', 'ما فهمتش'], 'Esperar': ['tsenna', 'تسنّى'],
+  'Bien': ['mezyan', 'مزيان'], 'Mal': ['khayeb', 'خايب'], 'Ven': ['aji', 'أجي'], 'Para': ['wqef', 'وقف'], 'Más': ['zid', 'زيد'],
+  'Ya está': ['safi', 'صافي'], 'Me gusta': ['3jebni', 'عجبني'], 'No me gusta': ['ma 3jebnich', 'ما عجبنيش'],
+  'Tengo hambre': ['ana ji3an', 'أنا جيعان'], 'Tengo sed': ['ana 3atchan', 'أنا عطشان'], 'Agua': ['lma', 'الما'], 'Comer': ['nakoul', 'ناكل'],
+  'Beber': ['nchreb', 'نشرب'], 'Ir al baño': ['nmchi l bit lma', 'نمشي لبيت الما'], 'Lavarse las manos': ['ghsel yeddik', 'غسل يدّيك'],
+  'Lavarse los dientes': ['ghsel snanek', 'غسل سنانك'], 'Ducharse': ['douch', 'دوش'], 'Dormir': ['n3ess', 'نعس'],
+  'Tengo frío': ['fiya lberd', 'فيا البرد'], 'Tengo calor': ['fiya skhana', 'فيا السخانة'], 'Cansado': ['3iyyan', 'عيّان'],
+  'Ropa': ['l7wayej', 'الحوايج'], 'Zapatos': ['sebbat', 'صبّاط'], 'Toalla': ['lfouta', 'الفوطة'], 'Jabón': ['sabon', 'صابون'],
+  'Papel higiénico': ['kaghet dyal twalet', 'كاغيط ديال الطواليط'], 'Cambiarse de ropa': ['beddel 7wayjek', 'بدّل حوايجك'],
+  'Contento': ['fer7an', 'فرحان'], 'Triste': ['7zin', 'حزين'], 'Enfadado': ['m3esseb', 'معصّب'], 'Miedo': ['khayef', 'خايف'],
+  'Nervioso': ['mtnervi', 'متنرفي'], 'Aburrido': ['m9elle9', 'مقلّق'], 'Preocupado': ['mchghoul lbal', 'مشغول البال'], 'Tranquilo': ['hani', 'هاني'],
+  'Llorar': ['kaybki', 'كيبكي'], 'Echo de menos': ['twa7cht', 'توحّشت'], 'Solo': ['bou7di', 'بوحدي'], 'Avergonzado': ['7echman', 'حشمان'],
+  'Sorprendido': ['mstaghreb', 'مستغرب'], 'Abrazo': ['3en9a', 'عنقة'],
+  'Me duele': ['kayderrni', 'كيضرّني'], 'Dolor de cabeza': ['rasi kayderrni', 'راسي كيضرّني'], 'Dolor de barriga': ['kerchi katderrni', 'كرشي كتضرّني'],
+  'Dolor de muelas': ['dersi kayderrni', 'ضرسي كيضرّني'], 'Dolor de garganta': ['7el9i kayderrni', 'حلقي كيضرّني'], 'Fiebre': ['l7emma', 'الحمّى'],
+  'Tos': ['so3al', 'سعال'], 'Vomitar': ['rejje3t', 'رجّعت'], 'Diarrea': ['kerchi katjri', 'كرشي كتجري'], 'Mareo': ['dayekh', 'دايخ'],
+  'Herida': ['jer7', 'جرح'], 'Sangre': ['ddem', 'الدم'], 'Medicina': ['ddwa', 'الدوا'], 'Pastilla': ['7abba', 'حبّة'], 'Jarabe': ['sirou', 'سيرو'],
+  'Tirita': ['sparadra', 'صبارادرا'], 'Médico': ['tbib', 'الطبيب'], 'Hospital': ['sbitar', 'السبيطار'], 'Alergia': ['l7assasiya', 'الحساسية'],
+  'Picor': ['kay7ekkni', 'كيحكّني'],
+  'Despertarse': ['fi9', 'فيق'], 'Hacer la cama': ['retteb lfrach', 'رتّب الفراش'], 'Desayuno': ['lftour', 'الفطور'], 'Comida': ['lghda', 'الغدا'],
+  'Merienda': ['lmerienda', 'الميريندا'], 'Cena': ['l3cha', 'العشا'], 'Siesta': ['n3ess chwiya', 'نعس شوية'], 'Colegio': ['lmedrasa', 'المدرسة'],
+  'Clase': ['l9ism', 'القسم'], 'Estudiar': ['9ra', 'قرا'], 'Deporte': ['sport', 'سبور'], 'Fútbol': ['lkoura', 'الكورة'], 'Taller': ['warcha', 'ورشة'],
+  'Jugar': ['l3eb', 'لعب'], 'Ver la tele': ['tferrej f tilfaza', 'تفرّج فالتلفازة'], 'Móvil': ['tilifoun', 'تيليفون'],
+  'Llamar por teléfono': ['3eyyet f tilifoun', 'عيّط فالتيليفون'], 'Salir': ['khrej', 'خرج'], 'Ordenar': ['jme3', 'جمع'], 'Habitación': ['lbit', 'البيت'],
+  'Rezar': ['salli', 'صلّي'],
+  'No pegar': ['ma tedrebch', 'ما تضربش'], 'No gritar': ['ma tghewwetch', 'ما تغوّتش'], 'Silencio': ['skout', 'سكوت'], 'Compartir': ['9essem', 'قسّم'],
+  'Pedir perdón': ['sme7 lia', 'سمح ليا'], 'Esperar el turno': ['tsenna nobtek', 'تسنّى نوبتك'], 'Respetar': ['7terem', 'احترم'], 'Escuchar': ['sme3', 'سمع'],
+  'Hablar': ['hder', 'هدر'], 'Prohibido': ['mamnou3', 'ممنوع'], 'Peligro': ['khatar', 'خطر'], 'Amigos': ['s7abi', 'صحابي'], 'Pelea': ['mdabza', 'مدابزة'],
+  '¿Qué?': ['chnou?', 'شنو؟'], '¿Dónde?': ['fin?', 'فين؟'], '¿Cuándo?': ['imta?', 'إمتى؟'], '¿Quién?': ['chkoun?', 'شكون؟'], '¿Por qué?': ['3lach?', 'علاش؟'],
+  'Hoy': ['lyoum', 'اليوم'], 'Mañana': ['ghedda', 'غدّا'], 'Ayer': ['lbare7', 'البارح'], 'Ahora': ['daba', 'دابا'], 'Después': ['men b3d', 'من بعد'],
+  'Noche': ['lil', 'الليل'], 'Día': ['nhar', 'النهار'],
+  'Yo': ['ana', 'أنا'], 'Tú': ['nta', 'نتا'], 'Educador': ['lmourabbi', 'المربّي'], 'Familia': ['l3a2ila', 'العائلة'], 'Madre': ['mmi', 'مّي'], 'Padre': ['bba', 'بّا'],
+  'Hermano': ['khouya', 'خويا'], 'Hermana': ['khti', 'ختي'], 'Policía': ['lboulis', 'البوليس'], 'Juez': ['l9adi', 'القاضي'], 'Abogado': ['lmou7ami', 'المحامي'],
+  'Trabajador social': ['l assistant social', 'لاسيستون سوسيال'], 'Pasaporte': ['lpaspor', 'الباسبور'], 'Foto': ['tswira', 'تصويرة'], 'Firmar': ['siyni', 'سيني'],
+  'Autobús': ['tobis', 'طوبيس'], 'Coche': ['tomobil', 'طوموبيل'], 'Dinero': ['flous', 'فلوس'],
+};
+const GUIA_DARIJA = [['3', 'ع, sonido de garganta (como una «a» apretada)'], ['7', 'ح, «h» fuerte, como un suspiro'], ['9', 'ق, «k» muy atrás en la garganta'],
+  ['kh', 'خ, como la «j» española'], ['gh', 'غ, como la «r» francesa'], ['ch', 'ش, como «sh»'], ['j', 'ج, como la «j» francesa (o la «ll» argentina)'], ['ou', 'و, «u»']];
+// Darija de un pictograma: la corrección de la educadora (si la hay) o la propuesta
+function darija(p) {
+  const c = D?.ajustes?.picDarija?.[p.id];
+  if (c) return { lat: c.lat || '', ar: c.ar || '', propio: true };
+  const d = DARIJA[p.es];
+  return d ? { lat: d[0], ar: d[1] } : { lat: '', ar: '' };
+}
+const verIdioma = k => ({ dar: D.ajustes.picDar !== false, msa: !!D.ajustes.picMsa, fr: D.ajustes.picFr !== false })[k];
+// Líneas de idiomas bajo el texto en español
+function lineasIdiomas(p, grande) {
+  const d = darija(p), out = [];
+  if (verIdioma('dar') && (d.lat || d.ar)) out.push(`<span class="pi-dar">${d.lat ? `<span class="pi-lat">${esc(d.lat)}</span>` : ''}${d.ar ? `<span dir="rtl" lang="ar">${esc(d.ar)}</span>` : ''}</span>`);
+  if (verIdioma('msa') && p.ar) out.push(`<span class="pi-msa" dir="rtl" lang="ar">${esc(p.ar)}</span>`);
+  if (verIdioma('fr') && p.fr) out.push(`<span class="pi-fr" lang="fr">${esc(p.fr)}</span>`);
+  return out.length ? `<span class="picto-otros ${grande ? 'grande' : ''}">${out.join('')}</span>` : '';
+}
+
 function tilePicto(p, grande) {
-  const otros = D.ajustes.picIdiomas !== false;
-  return `<button class="picto ${grande ? 'grande' : ''}" data-action="pictoAdd" data-id="${p.id}" title="${esc(p.es)}">
+  const ed = S.picEditar;
+  return `<button class="picto ${grande ? 'grande' : ''} ${ed ? 'editando' : ''}" data-action="${ed ? 'pictoEditar' : 'pictoAdd'}" data-id="${p.id}" title="${esc(p.es)}">
     <img src="${imgPicto(p)}" alt="${esc(p.es)}" loading="lazy">
-    <b>${esc(p.es)}</b>${otros && (p.ar || p.fr) ? `<span class="picto-otros"><span dir="rtl" lang="ar">${esc(p.ar)}</span>${p.ar && p.fr ? ' · ' : ''}<span lang="fr">${esc(p.fr)}</span></span>` : ''}</button>`;
+    <b>${esc(p.es)}</b>${lineasIdiomas(p)}${ed ? `<span class="picto-ed">✎${darija(p).propio ? ' corregido' : ''}</span>` : ''}</button>`;
 }
 function htmlFrase() {
   const f = S.frase || [];
@@ -1480,17 +1539,25 @@ function vPictos() {
       <div class="row" style="margin-bottom:12px"><button class="btn primary" data-action="horarioEnsenar">⛶ Enseñar el horario</button></div>
       <div class="horario-pictos">${h.map(x => { const p = pictoActividad(x.txt), ahora = min >= aMin(x.ini) && min < aMin(x.fin);
         return `<div class="hp ${ahora ? 'ahora' : min >= aMin(x.fin) ? 'pasado' : ''}"><div class="hp-hora">${x.ini}</div>${p ? `<img src="${imgPicto(p)}" alt="">` : `<div class="hp-ico">${iconoActividad(x.txt)}</div>`}
-          <div class="hp-txt"><b>${esc(x.txt)}</b>${p && D.ajustes.picIdiomas !== false ? `<span class="picto-otros">${[p.ar && `<span dir="rtl" lang="ar">${esc(p.ar)}</span>`, p.fr && `<span lang="fr">${esc(p.fr)}</span>`].filter(Boolean).join(' · ')}</span>` : ''}${ahora ? '<span class="hz-etq">AHORA</span>' : ''}</div></div>`; }).join('')}</div>${pie}`;
+          <div class="hp-txt"><b>${esc(x.txt)}</b>${p ? lineasIdiomas(p) : ''}${ahora ? '<span class="hz-etq">AHORA</span>' : ''}</div></div>`; }).join('')}</div>${pie}`;
   }
   const q = sinTildes(S.picBusca || '').trim();
-  const lista = q ? PICTOS.filter(p => sinTildes(`${p.es} ${p.fr}`).includes(q) || p.ar.includes(S.picBusca.trim())) : PICTOS.filter(p => p.cat === S.picCat);
+  const lista = q ? PICTOS.filter(p => { const d = darija(p); return sinTildes(`${p.es} ${p.fr} ${d.lat}`).includes(q) || `${p.ar} ${d.ar}`.includes(S.picBusca.trim()); }) : PICTOS.filter(p => p.cat === S.picCat);
   return cab + `
   <div class="card frase" id="frase">${htmlFrase()}</div>
   <div class="row picto-filtros">
-    <input type="search" id="picto-busca" placeholder="🔎 Buscar (español, francés o árabe)…" value="${esc(S.picBusca || '')}">
-    <label class="check tiny"><input type="checkbox" data-action="picIdiomas" ${D.ajustes.picIdiomas !== false ? 'checked' : ''}> Árabe y francés</label>
+    <input type="search" id="picto-busca" placeholder="🔎 Buscar (español, darija, francés o árabe)…" value="${esc(S.picBusca || '')}">
+    <span class="picto-idiomas"><span class="muted tiny">Ver:</span>
+      <label class="check tiny"><input type="checkbox" data-action="picLengua" data-k="picDar" ${verIdioma('dar') ? 'checked' : ''}> Darija</label>
+      <label class="check tiny"><input type="checkbox" data-action="picLengua" data-k="picMsa" ${verIdioma('msa') ? 'checked' : ''}> Árabe estándar</label>
+      <label class="check tiny"><input type="checkbox" data-action="picLengua" data-k="picFr" ${verIdioma('fr') ? 'checked' : ''}> Francés</label></span>
     <label class="check tiny"><input type="checkbox" data-action="picVoz" ${D.ajustes.picVoz ? 'checked' : ''}> Leer en voz alta al tocar</label>
   </div>
+  ${verIdioma('dar') ? `<details class="guia-darija"><summary>🗣 Darija del norte: cómo se lee · ${S.picEditar ? '<strong>tocando un pictograma corriges su darija</strong>' : 'si algo no se dice así, corrígelo'}</summary>
+    <p class="tiny">Está escrito como lo escriben ellos en el móvil. Es una propuesta: <strong>pregúntales cómo lo dicen</strong> y corrígelo (en Tánger, Tetuán o Castillejos a veces se dice distinto).</p>
+    <table class="simple tiny">${GUIA_DARIJA.map(([l, t]) => `<tr><td><b>${esc(l)}</b></td><td>${esc(t)}</td></tr>`).join('')}</table>
+    <button class="btn small ${S.picEditar ? 'primary' : ''}" data-action="picEditarModo">${S.picEditar ? '✓ Terminar de corregir' : '✎ Corregir el darija'}</button></details>` : ''}
+  ${S.picEditar ? '<p class="aviso-editar">✎ Modo corregir: toca un pictograma para cambiar su darija. <button class="btn small primary" data-action="picEditarModo">Terminar</button></p>' : ''}
   ${q ? '' : `<div class="seg picto-cats">${Object.entries(PICTO_CATS).map(([k, t]) => `<button class="${k === S.picCat ? 'on' : ''}" data-action="picCat" data-k="${k}">${t}</button>`).join('')}</div>`}
   <div class="picto-grid">${lista.length ? lista.map(p => tilePicto(p)).join('') : '<div class="empty">No hay ninguno con esa palabra.</div>'}</div>
   ${pie}`;
@@ -1509,13 +1576,13 @@ function ensenarPictos(items, titulo = '') {
   const ar = vozDe('ar'), fr = vozDe('fr');
   capa.innerHTML = `${titulo ? `<div class="pf-titulo">${esc(titulo)}</div>` : ''}
     <div class="pf-items ${items.length > 4 ? 'muchos' : ''}">${items.map(({ p, extra, texto }) => `<div class="pf-item">${extra ? `<div class="pf-extra">${esc(extra)}</div>` : ''}${p ? `<img src="${imgPicto(p)}" alt="">` : ''}
-      <b>${esc(texto || p?.es || '')}</b>${p && D.ajustes.picIdiomas !== false ? `<span dir="rtl" lang="ar">${esc(p.ar)}</span><span lang="fr">${esc(p.fr)}</span>` : ''}</div>`).join('')}</div>
+      <b>${esc(texto || p?.es || '')}</b>${p ? lineasIdiomas(p, true) : ''}</div>`).join('')}</div>
     <div class="pf-acc">
       ${window.speechSynthesis ? `<button class="btn" data-l="es">🔊 Español</button>${ar ? '<button class="btn" data-l="ar">🔊 عربي</button>' : ''}${fr ? '<button class="btn" data-l="fr">🔊 Français</button>' : ''}` : ''}
       <button class="btn primary" data-cerrar>✕ Cerrar</button></div>`;
   capa.addEventListener('click', e => {
     const l = e.target.closest('[data-l]');
-    if (l) { hablar(items.map(x => x.p?.[l.dataset.l]).filter(Boolean).join(l.dataset.l === 'ar' ? ' ، ' : ', '), l.dataset.l); return; }
+    if (l) { hablar(items.map(x => x.p && (l.dataset.l === 'ar' ? (darija(x.p).ar || x.p.ar) : x.p[l.dataset.l])).filter(Boolean).join(l.dataset.l === 'ar' ? ' ، ' : ', '), l.dataset.l); return; }
     if (e.target.closest('[data-cerrar]') || e.target === capa) { capa.remove(); try { document.fullscreenElement && document.exitFullscreen(); } catch (_) {} }
   });
   document.body.appendChild(capa);
@@ -1878,10 +1945,12 @@ function vAyuda() {
   ${s('💬 Pictogramas para comunicarse', `<p>Para entenderte con los niños que todavía no hablan español. Son pictogramas de <strong>ARASAAC</strong> y van dentro de la app: funcionan sin internet.</p><ol>
       <li>Entra en <strong>Pictos</strong>. Elige un tema arriba (Básico, Necesito, Cómo me siento, Salud…) o busca una palabra en español, francés o árabe.</li>
       <li>Toca los pictogramas para formar una frase (ej.: <em>Me duele</em> + <em>Dolor de barriga</em>). Si te equivocas, toca el pictograma en la frase para quitarlo.</li>
-      <li>Pulsa <strong>«⛶ Enseñar»</strong>: sale en grande, con el texto en español, árabe y francés, para enseñárselo al niño. Él también puede señalar uno para decirte lo que quiere.</li></ol>
+      <li>Pulsa <strong>«⛶ Enseñar»</strong>: sale en grande, con el texto en español y en <strong>darija</strong> (y francés), para enseñárselo al niño. Él también puede señalar uno para decirte lo que quiere.</li></ol>
       <ul><li><strong>🔊 Leer</strong> lo dice en voz alta en español (y en árabe o francés si el móvil tiene esas voces instaladas).</li>
       <li><strong>Horario con pictogramas:</strong> el horario del centro con un dibujo en cada actividad, para que sepan qué toca. «⛶ Enseñar el horario» lo pone a pantalla completa.</li>
-      <li>Las traducciones son las de ARASAAC (árabe estándar): puede que algún niño hable solo darija o tamazight y no lea árabe; el dibujo es lo que más ayuda.</li></ul>
+      <li><strong>Darija del norte:</strong> debajo de cada pictograma sale cómo se dice, escrito como lo escriben ellos en el móvil (<em>chokran</em>, <em>3afak</em>, <em>fin?</em>) y en letras árabes. En «🗣 Darija del norte: cómo se lee» tienes la guía de pronunciación (3, 7, 9, kh, ch…).</li>
+      <li>El darija es una <strong>propuesta</strong>: pregunta a los niños cómo lo dicen ellos. Con «✎ Corregir el darija» tocas un pictograma y lo cambias (mejor si un niño te lo escribe). Se guarda en tu cuaderno.</li>
+      <li>Arriba eliges qué idiomas ver: darija, árabe estándar (el de ARASAAC) y francés. Si algún niño habla tamazight o no sabe leer, el dibujo es lo que más ayuda.</li></ul>
       <p class="muted tiny">${esc(CREDITO_ARASAAC)}</p>`)}
   ${s('🛏 Camas y literas', `<p>Cada litera tiene un número y dos camas: <strong>A arriba</strong> y <strong>B abajo</strong> (54A, 54B). En <strong>Niños → «🛏 Por cama»</strong> los ves agrupados por litera, con las camas libres. Si pones una cama ya ocupada, la app avisa.</p>
       <p>En <strong>Ajustes → Camas del centro</strong> pon cuántas literas hay (y las camas fuera de uso, si hay). Así la app te dice cuántas <strong>camas libres</strong> quedan (en Inicio y en Niños), te las sugiere al dar de alta a un niño y tienes un <strong>mapa de camas</strong>: tocando una libre das de alta a un niño directamente en ella.</p>`)}
@@ -2424,7 +2493,27 @@ const ACCIONES = {
   horarioEnsenar: () => ensenarPictos(horario().map(x => ({ p: pictoActividad(x.txt), extra: x.ini, texto: x.txt })), 'Horario de hoy'),
   picVista: d => { S.picVista = d.v; render(); },
   picCat: d => { S.picCat = d.k; render(); },
-  picIdiomas: (d, el) => { D.ajustes.picIdiomas = el.checked; guardar(); render(); },
+  picLengua: (d, el) => { D.ajustes[d.k] = el.checked; guardar(); render(); },
+  picEditarModo: () => { S.picEditar = !S.picEditar; render(); },
+  pictoEditar: d => {
+    const p = pictoPorId(Number(d.id)), x = darija(p), prop = DARIJA[p.es] || ['', ''];
+    modal({
+      titulo: `Darija de «${esc(p.es)}»`, ok: 'Guardar',
+      cuerpo: `<div style="display:flex;gap:14px;align-items:center"><img src="${imgPicto(p)}" alt="" style="width:90px;height:90px;object-fit:contain">
+        <div class="muted tiny">Propuesta: <b>${esc(prop[0])}</b> <span dir="rtl" lang="ar">${esc(prop[1])}</span>${p.ar ? `<br>Árabe estándar: <span dir="rtl" lang="ar">${esc(p.ar)}</span>` : ''}</div></div>
+        <div class="field"><label>Cómo se dice (letras normales, como lo escriben ellos)</label><input name="lat" value="${esc(x.lat)}" placeholder="chokran"></div>
+        <div class="field"><label>En letras árabes (opcional)</label><input name="ar" dir="rtl" lang="ar" value="${esc(x.ar)}" placeholder="شكرا"></div>
+        <p class="muted tiny">Pídele a un niño que lo escriba él en su móvil o en el tuyo. Se guarda cifrado en tu cuaderno.</p>
+        ${x.propio ? '<button type="button" class="btn small" id="dar-prop">↺ Volver a la propuesta</button>' : ''}`,
+      alAbrir: dlg => dlg.querySelector('#dar-prop')?.addEventListener('click', () => { delete D.ajustes.picDarija[p.id]; guardar(); dlg.close(); render(); }),
+      alAceptar: dlg => {
+        const f = dlg.querySelector('form').elements, v = { lat: f.lat.value.trim(), ar: f.ar.value.trim() };
+        D.ajustes.picDarija ||= {};
+        if (v.lat === prop[0] && v.ar === prop[1]) delete D.ajustes.picDarija[p.id]; else D.ajustes.picDarija[p.id] = v;
+        guardar(); toast('Darija guardado'); render();
+      },
+    });
+  },
   picVoz: (d, el) => { D.ajustes.picVoz = el.checked; guardar(); if (el.checked && !window.speechSynthesis) toast('Este dispositivo no permite leer en voz alta'); },
   nuevoTrat: d => abrirFormTrat(nino(d.id)),
   editarTrat: d => { const t = D.tratamientos.find(x => x.id === d.id); abrirFormTrat(nino(t.ninoId), t); },
