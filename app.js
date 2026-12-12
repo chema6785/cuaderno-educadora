@@ -1519,7 +1519,14 @@ function vAyuda() {
       <li><strong>📱 Móvil:</strong> para la recogida de móviles. Los sábados y domingos no hace falta: tienen el móvil todo el día.</li>
       <li>Si en Ajustes indicas los <strong>módulos</strong> (qué literas van en cada uno), arriba podrás elegir hacer el recuento solo de tu módulo.</li>
       <li>El <strong>horario del centro</strong> se cambia en Ajustes; con él se ve en Inicio qué toca ahora y qué viene después.</li>
-      <li><strong>🖨 Parte:</strong> saca el parte en papel del día (A4 apaisado) con las camas, los nombres y el móvil ya escritos. Puedes incluir las camas libres, filas en blanco y lo que ya esté marcado en la app.</li>
+      <li><strong>🖨 Parte (el parte en papel):</strong>
+        <ol style="margin:4px 0 0;padding-left:20px">
+          <li>En Recuento, si solo quieres el de tu módulo, elígelo arriba (si no, sale el de todos).</li>
+          <li>Pulsa <strong>«🖨 Parte»</strong>, arriba, junto a «📷 Fotos».</li>
+          <li>Elige si incluir las <strong>camas libres</strong> (hace falta el número de literas en Ajustes), si poner ya <strong>marcado lo apuntado</strong> en la app y cuántas <strong>filas en blanco</strong> añadir.</li>
+          <li>Pulsa <strong>«Generar parte»</strong>. En el PC te pide dónde guardar el PDF; en el móvil se abre la pantalla de imprimir (impresora o «Guardar como PDF»).</li>
+        </ol>
+        Sale del día que tengas en el Recuento (para otro día, cámbialo antes con ◀ ▶). Para que salga el modelo de móvil, ponlo en la ficha del niño, en «Móvil (marca / modelo)».</li>
       <li><strong>«Tabla del día»</strong> muestra todo el día junto, con los totales.</li>
       <li>Con las flechas ◀ ▶ puedes ver o corregir días anteriores.</li>
       <li>En la ficha de cada niño sale su recuento de los últimos 7 días. Se guarda 120 días.</li></ul>`)}
