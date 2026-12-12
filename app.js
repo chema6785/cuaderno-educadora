@@ -691,6 +691,7 @@ function tFicha(n) {
       ${fila('Documentación', textoDocs(n))}
       ${fila('Reseñado', textoResena(n) || 'Sin indicar')}
       ${fila('Ubicación (cama)', textoCama(n.ubicacion))}
+      ${n.movil ? fila('Móvil', n.movil) : ''}
     </dl>
     ${n.foto ? `<div class="foto-ficha"><img src="${esc(n.foto)}" alt="Foto"><span class="muted tiny">${n.fechaFoto ? 'Foto del ' + fmtNum(n.fechaFoto) : ''}</span></div>`
       : `<button class="btn small" style="margin-top:12px" data-action="editarNino" data-id="${n.id}">📷 Añadir foto</button>`}
@@ -989,6 +990,104 @@ function tarjetaAvisos() {
   </div>`;
 }
 
+// ======================= Parte diario en papel (A4 apaisado) =======================
+// Columnas de escribir anchas, casillas de marcar estrechas y sin cuadraditos, filas altas.
+// filas: [{cama, nombre, movil, marcas:{d,f,a,m,c,um,ut,e,p}}]
+function htmlParte({ fecha = '', filas = [], centro = '', modulo = '' } = {}) {
+  const fechaTxt = fecha ? fmtNum(fecha) : '____ / ____ / ________';
+  const dia = fecha ? fmtFecha(fecha, true).split(',')[0] : '';
+  const COLS = [['d', 'Desay.'], ['f', 'Fruta'], ['a', 'Comida'], ['m', 'Merien.'], ['c', 'Cena'], ['um', 'Mañana'], ['ut', 'Tarde'], ['e', 'Entrega'], ['p', 'Recog.']];
+  const hayMarcas = filas.some(r => r.marcas && Object.values(r.marcas).some(Boolean));
+  const tot = k => { const c = filas.filter(r => r.marcas?.[k]).length; return hayMarcas && c ? c : ''; };
+  const marca = (r, k) => `<td class="ck ${['d', 'um', 'e'].includes(k) ? 'g' : ''}">${r.marcas?.[k] ? '✓' : ''}</td>`;
+  const fila = r => `<tr><td class="cama">${esc(r.cama || '')}</td><td class="nom">${esc(r.nombre || '')}</td><td class="mov">${esc(r.movil || '')}</td>
+    ${COLS.slice(0, 7).map(([k]) => marca(r, k)).join('')}<td class="limp g"></td>${COLS.slice(7).map(([k]) => marca(r, k)).join('')}</tr>`;
+  return `<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><title>Control diario ${fecha}</title><style>
+  @page { size: A4 landscape; margin: 7mm 8mm; }
+  * { box-sizing: border-box; }
+  body { font-family: "Segoe UI", Arial, sans-serif; color: #111; margin: 0; font-size: 9pt; }
+  .cab { display: flex; align-items: flex-end; gap: 6mm; margin-bottom: 2.5mm; }
+  .cab h1 { font-size: 13pt; margin: 0; flex: 1; letter-spacing: .2px; }
+  .cab h1 small { display: block; font-size: 8.5pt; font-weight: 400; color: #555; }
+  .dato { font-size: 10pt; white-space: nowrap; } .dato b { font-weight: 600; }
+  .linea { display: inline-block; border-bottom: 1px solid #333; min-width: 48mm; height: 5mm; vertical-align: bottom; }
+  .leyenda { font-size: 8pt; color: #333; margin: 0 0 2mm; }
+  table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+  thead { display: table-header-group; }
+  th { font-size: 8pt; font-weight: 700; background: #e9e9e9; border: 1px solid #555; padding: 1mm .5mm; line-height: 1.1; }
+  th.grupo { font-size: 8.5pt; letter-spacing: .06em; background: #d6d6d6; }
+  td { border: 1px solid #888; height: 7.4mm; padding: 0 1.5mm; font-size: 10pt; overflow: hidden; white-space: nowrap; }
+  tr { page-break-inside: avoid; }
+  tbody tr:nth-child(even) td { background: #f4f4f4; }
+  td.cama { font-weight: 700; text-align: center; font-size: 10.5pt; padding: 0; }
+  td.ck { text-align: center; font-size: 12pt; padding: 0; color: #1f6f6b; }
+  .g { border-left: 2.2px solid #222 !important; }
+  tfoot td { background: #e9e9e9 !important; font-weight: 700; font-size: 8.5pt; height: 7mm; }
+  tfoot { display: table-row-group; }
+  tfoot td.obs { height: 15mm; vertical-align: top; padding-top: 1mm; background: #fff !important; font-size: 9pt; }
+  * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  </style></head><body>
+  <div class="cab">
+    <h1>Control diario · Alimentación, duchas, limpieza y móviles${centro || modulo ? `<small>${esc([centro, modulo].filter(Boolean).join(' · '))}</small>` : ''}</h1>
+    <div class="dato"><b>Fecha:</b> ${fechaTxt}${dia ? ` (${esc(dia)})` : ''}</div>
+    <div class="dato"><b>Turno / educador/a:</b> <span class="linea"></span></div>
+  </div>
+  <p class="leyenda">Marca en la casilla: <b>✓</b> hecho · <b>✗</b> no lo hace / lo rechaza · <b>A</b> ausente. En «Limpieza» escribe el nombre de quien se encarga.</p>
+  <table>
+    <colgroup><col style="width:5%"><col style="width:20%"><col style="width:13%">${'<col style="width:4.1%">'.repeat(7)}<col style="width:14.5%"><col style="width:4.6%"><col style="width:4.6%"></colgroup>
+    <thead>
+      <tr><th rowspan="2">Hab. /<br>cama</th><th rowspan="2">Nombre del menor</th><th rowspan="2">Móvil / modelo</th>
+        <th colspan="5" class="grupo g">COMIDAS</th><th colspan="2" class="grupo g">DUCHA</th><th rowspan="2" class="g">Limpieza<br>(nombre)</th><th colspan="2" class="grupo g">MÓVIL</th></tr>
+      <tr>${COLS.slice(0, 7).map(([k, t]) => `<th class="${['d', 'um'].includes(k) ? 'g' : ''}">${t}</th>`).join('')}${COLS.slice(7).map(([k, t]) => `<th class="${k === 'e' ? 'g' : ''}">${t}</th>`).join('')}</tr>
+    </thead>
+    <tbody>${filas.map(fila).join('')}</tbody>
+    <tfoot><tr><td colspan="3" style="text-align:right">TOTAL ✓</td>${COLS.slice(0, 7).map(([k]) => `<td class="ck ${['d', 'um'].includes(k) ? 'g' : ''}">${tot(k)}</td>`).join('')}<td class="g"></td><td class="ck g">${tot('e')}</td><td class="ck">${tot('p')}</td></tr>
+      <tr><td colspan="13" class="obs">Observaciones:</td></tr></tfoot>
+  </table>
+  </body></html>`;
+}
+function abrirParte() {
+  const f = S.recFecha || hoyISO();
+  modal({
+    titulo: '🖨 Imprimir parte diario', ok: 'Generar parte',
+    cuerpo: `<p style="margin-top:0">Parte en papel para el día <strong>${fmtFecha(f, true)}</strong>, con las camas y los nombres ya escritos (y el móvil, si lo tiene puesto en la ficha).</p>
+      <label class="check"><input type="checkbox" id="pt-camas" ${D.ajustes.literas ? 'checked' : 'disabled'}> Incluir las camas libres (para escribir a mano si entra alguien)${D.ajustes.literas ? '' : ' <span class="muted tiny">— pon el número de literas en Ajustes</span>'}</label>
+      <label class="check"><input type="checkbox" id="pt-marcas"> Poner ya marcado lo que está apuntado en la app ese día</label>
+      <div class="field" style="max-width:200px;margin-top:8px"><label>Filas en blanco al final</label><input type="number" id="pt-blanco" min="0" max="40" value="4"></div>
+      ${modulos().length && S.recModulo !== '' ? `<p class="muted tiny">Solo el módulo elegido en el Recuento: ${esc(modulos().find(m => String(m.i) === String(S.recModulo))?.nombre || '')}.</p>` : ''}`,
+    alAceptar: async dlg => {
+      const conLibres = dlg.querySelector('#pt-camas').checked, conMarcas = dlg.querySelector('#pt-marcas').checked;
+      const blanco = Math.max(0, Math.min(40, Number(dlg.querySelector('#pt-blanco').value) || 0));
+      const ninos = listaRec(f), filas = [];
+      const marcasDe = n => {
+        if (!conMarcas) return {};
+        const r = registro(f, n.id); if (!r) return {};
+        const t = r.u ? turnoDe(r) : '', tarde = t === '2' || t === 'n' || t === 't' || (t === 'f' && aMin(r.u) >= 16 * 60);
+        return { d: r.d, a: r.a, c: r.c, p: r.p, um: r.u && !tarde, ut: r.u && tarde };
+      };
+      const filaN = n => ({ cama: n.ubicacion, nombre: nombreNino(n), movil: n.movil, marcas: marcasDe(n) });
+      const mod = S.recModulo !== '' ? modulos().find(m => String(m.i) === String(S.recModulo)) : null;
+      const cc = camasCentro();
+      if (conLibres && cc) {
+        const porCamaMap = new Map(ninos.filter(n => n.ubicacion).map(n => [String(n.ubicacion).toUpperCase(), n]));
+        for (const c of cc.todas) {
+          const num = parseInt(c, 10);
+          if (mod && (num < Number(mod.desde) || num > Number(mod.hasta))) continue;
+          if (cc.fuera.has(c)) continue;
+          const n = porCamaMap.get(c); filas.push(n ? filaN(n) : { cama: c });
+          porCamaMap.delete(c);
+        }
+        for (const n of porCamaMap.values()) filas.push(filaN(n));
+        for (const n of ninos.filter(n => !n.ubicacion)) filas.push(filaN(n));
+      } else ninos.forEach(n => filas.push(filaN(n)));
+      for (let i = 0; i < blanco; i++) filas.push({});
+      const html = htmlParte({ fecha: f, filas, centro: D.ajustes.centro || '', modulo: mod ? `${mod.nombre} (literas ${mod.desde}–${mod.hasta})` : '' });
+      const r = await window.api.pdf(html, `Parte diario ${f}.pdf`, { landscape: true });
+      if (r) toast('Parte generado');
+    },
+  });
+}
+
 // ---- Módulos (Ajustes): cada uno es un rango de literas ----
 const modulos = () => (D.ajustes.modulos || []).map((m, i) => ({ ...m, i, nombre: m.nombre || `Módulo ${i + 1}` }))
   .filter(m => Number(m.desde) && Number(m.hasta));
@@ -1043,6 +1142,7 @@ function vRecuento() {
       <button class="btn" data-action="recDia" data-d="1" title="Día siguiente" ${esHoy ? 'disabled' : ''}>▶</button>
       ${esHoy ? '' : '<button class="btn" data-action="recHoy">Hoy</button>'}
       <button class="btn ${D.ajustes.recFotos ? 'primary' : ''}" data-action="recFotos" title="Ver la foto de cada niño en su cama">📷 Fotos</button>
+      <button class="btn" data-action="parte" title="Parte diario en papel, con camas y nombres">🖨 Parte</button>
     </div></div>
   ${segMod}<div class="seg rec-tipos">${tabs}<button class="${S.recVista === 'tabla' ? 'on' : ''}" data-action="recVista">📋 Tabla del día</button></div>`;
   if (!lista.length) return cab + `<div class="card empty"><p>${S.recModulo !== '' && mods.length ? 'No hay niños en las camas de este módulo.' : 'No hay niños activos ese día.'}</p><button class="btn primary" data-nav="ninos">Ir a Niños</button></div>`;
@@ -1429,6 +1529,7 @@ function vAyuda() {
       <li><strong>📱 Móvil:</strong> para la recogida de móviles. Los sábados y domingos no hace falta: tienen el móvil todo el día.</li>
       <li>Si en Ajustes indicas los <strong>módulos</strong> (qué literas van en cada uno), arriba podrás elegir hacer el recuento solo de tu módulo.</li>
       <li>El <strong>horario del centro</strong> se cambia en Ajustes; con él se ve en Inicio qué toca ahora y qué viene después.</li>
+      <li><strong>🖨 Parte:</strong> saca el parte en papel del día (A4 apaisado) con las camas, los nombres y el móvil ya escritos. Puedes incluir las camas libres, filas en blanco y lo que ya esté marcado en la app.</li>
       <li><strong>«Tabla del día»</strong> muestra todo el día junto, con los totales.</li>
       <li>Con las flechas ◀ ▶ puedes ver o corregir días anteriores.</li>
       <li>En la ficha de cada niño sale su recuento de los últimos 7 días. Se guarda 120 días.</li></ul>`)}
@@ -1681,7 +1782,7 @@ function formNinoHTML(n) {
   </div>
   <div class="grid2">
     <div class="field"><label>Ubicación (cama)</label><input name="ubicacion" value="${esc(n.ubicacion)}" placeholder="Ej.: 54A (A = arriba, B = abajo)" style="text-transform:uppercase" autocapitalize="characters" list="camas-libres">${(cc => cc ? `<small class="hint">Quedan <strong>${cc.libres.length}</strong> camas libres de ${cc.total}${cc.libres.length ? `: ${esc(cc.libres.slice(0, 8).join(", "))}${cc.libres.length > 8 ? "…" : ""}` : ""}.</small><datalist id="camas-libres">${cc.libres.map(c => `<option value="${c}">`).join("")}</datalist>` : "")(camasCentro())}</div>
-    <div></div>
+    <div class="field"><label>Móvil (marca / modelo)</label><input name="movil" value="${esc(n.movil)}" placeholder="Ej.: Redmi negro · o «No tiene»"></div>
   </div>
   <div class="grid2">
     <div class="field"><label>Reseñado</label><select name="resenado">${opt(RESENA, n.resenado)}</select></div>
@@ -1768,7 +1869,7 @@ function abrirFormNino(existente, inicial = {}) {
     },
     alAceptar: dlg => {
       const f = dlg.querySelector('form');
-      for (const k of ['nombre', 'codigo', 'fechaNacimiento', 'edadEstimada', 'fechaLlegada', 'procedencia', 'pais', 'lugarNacimiento', 'ubicacion', 'resenado', 'fechaResena', 'colegio', 'idiomas', 'nivelEspanol', 'alergias', 'medicacion', 'dieta', 'salud', 'observaciones'])
+      for (const k of ['nombre', 'codigo', 'fechaNacimiento', 'edadEstimada', 'fechaLlegada', 'procedencia', 'pais', 'lugarNacimiento', 'ubicacion', 'movil', 'resenado', 'fechaResena', 'colegio', 'idiomas', 'nivelEspanol', 'alergias', 'medicacion', 'dieta', 'salud', 'observaciones'])
         n[k] = f.elements[k].value.trim();
       if (!n.nombre && !n.codigo) { toast('Pon un nombre o un código'); return false; }
       n.ubicacion = n.ubicacion.toUpperCase().replace(/\s+/g, '');
@@ -1949,6 +2050,7 @@ const ACCIONES = {
   tab: d => { S.tab = d.tab; S.filtroEtiqueta = ''; render(); },
   filtroNinos: d => { S.filtroNinos = d.f; render(); },
   ordenNinos: d => { S.ordenNinos = d.o; render(); },
+  parte: () => abrirParte(),
   recFotos: () => { D.ajustes.recFotos = !D.ajustes.recFotos; guardar(); render(); },
   fotoNino: d => abrirFormNino(nino(d.id)),
   pegarTeams: () => abrirPegarTeams(),
