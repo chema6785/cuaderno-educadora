@@ -2,7 +2,7 @@
 /* Cuaderno Educadora — interfaz. Todo el estado vive en `D` y se guarda cifrado vía window.api. */
 
 // ======================= Constantes =======================
-const VERSION_APP = '1.34.1'; // igual que package.json (preparar-web.js lo comprueba)
+const VERSION_APP = '1.35.0'; // igual que package.json (preparar-web.js lo comprueba)
 const ETIQUETAS = ['Conducta', 'Escuela', 'Salud', 'Emocional', 'Familia', 'Idioma', 'Convivencia', 'Logro', 'Ocio', 'Documentación'];
 const ANIMOS = {
   1: { face: '😢', txt: 'Muy mal' },
@@ -587,6 +587,7 @@ function vNinos() {
     <div class="seg">
       <button data-action="filtroNinos" data-f="activos" class="${S.filtroNinos === 'activos' ? 'on' : ''}">Activos</button>
       <button data-action="filtroNinos" data-f="baja" class="${S.filtroNinos === 'baja' ? 'on' : ''}">Han salido</button>
+      ${(k => `<button data-action="filtroNinos" data-f="abandono" class="${S.filtroNinos === 'abandono' ? 'on' : ''}">🏃 Abandonos${k ? ` (${k})` : ''}</button>`)(D.ninos.filter(n => !n.baja && abandonoAbierto(n)).length)}
       <button data-action="filtroNinos" data-f="todos" class="${S.filtroNinos === 'todos' ? 'on' : ''}">Todos</button>
     </div>
     <div class="seg" title="Ordenar">
@@ -602,7 +603,7 @@ function vNinos() {
 function listaNinos() {
   const q = (S.busqueda || '').toLowerCase();
   return D.ninos
-    .filter(n => S.filtroNinos === 'todos' || (S.filtroNinos === 'baja' ? n.baja : !n.baja))
+    .filter(n => S.filtroNinos === 'todos' || (S.filtroNinos === 'baja' ? n.baja : S.filtroNinos === 'abandono' ? !n.baja && abandonoAbierto(n) : !n.baja))
     .filter(n => !q || [n.nombre, n.codigo, n.pais, n.lugarNacimiento, n.ubicacion, n.idiomas, n.nie].join(' ').toLowerCase().includes(q))
     .sort(S.ordenNinos !== 'nombre' ? porCama : (a, b) => nombreNino(a).localeCompare(nombreNino(b), 'es'));
 }
