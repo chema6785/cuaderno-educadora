@@ -1,6 +1,6 @@
 // Guarda los archivos de la app en el móvil para que funcione sin internet.
 // Los DATOS no pasan por aquí: están cifrados en IndexedDB y nunca salen del dispositivo.
-const VERSION = 'cuaderno-1.24.0-1797152260728';
+const VERSION = 'cuaderno-1.25.0-1797153459834';
 // Los pictogramas (ARASAAC) también se guardan, para usarlos sin internet
 importScripts('pictos.js');
 const ARCHIVOS = ['./', 'index.html', 'styles.css', 'app.js', 'pictos.js', 'storage-web.js', 'manifest.webmanifest',

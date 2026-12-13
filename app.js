@@ -2,7 +2,7 @@
 /* Cuaderno Educadora — interfaz. Todo el estado vive en `D` y se guarda cifrado vía window.api. */
 
 // ======================= Constantes =======================
-const VERSION_APP = '1.24.0'; // igual que package.json (preparar-web.js lo comprueba)
+const VERSION_APP = '1.25.0'; // igual que package.json (preparar-web.js lo comprueba)
 const ETIQUETAS = ['Conducta', 'Escuela', 'Salud', 'Emocional', 'Familia', 'Idioma', 'Convivencia', 'Logro', 'Ocio', 'Documentación'];
 const ANIMOS = {
   1: { face: '😢', txt: 'Muy mal' },
@@ -50,7 +50,16 @@ function textoCama(u) {
 }
 function fmtNum(iso) { if (!iso) return ''; const [a, m, d] = iso.split('-'); return `${d}/${m}/${a}`; }
 function textoDocs(n) { return n.documentos.length ? n.documentos.map(d => d.tipo + (d.nota ? ` (${d.nota})` : '')).join(', ') : 'Sin documentación'; }
-function textoResena(n) { return n.resenado ? n.resenado + (n.resenado === 'Sí' && n.fechaResena ? ` (${fmtNum(n.fechaResena)})` : '') : ''; }
+function textoResena(n) {
+  if (!n.resenado && !n.nie) return '';
+  const r = n.resenado || 'Sí';
+  return r + (r === 'Sí' && n.nie ? ` · NIE ${n.nie}` : '') + (r === 'Sí' && n.fechaResena ? ` (${fmtNum(n.fechaResena)})` : '');
+}
+// NIE que dan en la reseña: letra X/Y/Z + 7 cifras + letra (admite espacios o guiones)
+function nieDeTexto(s) {
+  const m = /\b([XYZ])\s*-?\s*(\d{7})\s*-?\s*([A-Z])\b/i.exec(s || '');
+  return m ? (m[1] + m[2] + m[3]).toUpperCase() : '';
+}
 // Camas del centro: literas 1..N (cada una A y B) menos las que están fuera de uso (Ajustes)
 function camasCentro() {
   const N = Math.min(Number(D?.ajustes?.literas) || 0, 500);
@@ -560,7 +569,7 @@ function vNinos() {
     <div class="camas-prog"><span style="width:${cc.total ? Math.round(cc.ocupadas / cc.total * 100) : 0}%"></span></div>
     <button class="btn small" data-action="mapaCamas">Ver mapa</button></div>` : '')(camasCentro())}
   <div class="toolbar">
-    <input id="buscar" type="search" placeholder="Buscar por nombre, código o país…" value="${esc(S.busqueda)}">
+    <input id="buscar" type="search" placeholder="Buscar por nombre, código, país o NIE…" value="${esc(S.busqueda)}">
     <div class="seg">
       <button data-action="filtroNinos" data-f="activos" class="${S.filtroNinos === 'activos' ? 'on' : ''}">Activos</button>
       <button data-action="filtroNinos" data-f="baja" class="${S.filtroNinos === 'baja' ? 'on' : ''}">Han salido</button>
@@ -580,7 +589,7 @@ function listaNinos() {
   const q = (S.busqueda || '').toLowerCase();
   return D.ninos
     .filter(n => S.filtroNinos === 'todos' || (S.filtroNinos === 'baja' ? n.baja : !n.baja))
-    .filter(n => !q || [n.nombre, n.codigo, n.pais, n.lugarNacimiento, n.ubicacion, n.idiomas].join(' ').toLowerCase().includes(q))
+    .filter(n => !q || [n.nombre, n.codigo, n.pais, n.lugarNacimiento, n.ubicacion, n.idiomas, n.nie].join(' ').toLowerCase().includes(q))
     .sort(S.ordenNinos !== 'nombre' ? porCama : (a, b) => nombreNino(a).localeCompare(nombreNino(b), 'es'));
 }
 // Anterior / siguiente desde la ficha, en el mismo orden que la lista
@@ -1882,6 +1891,8 @@ function leerTeams(texto) {
       const r = sinTildes(f.resenado);
       n.resenado = /^(si|s|x|ok|hecho|yes)\b/.test(r) ? 'Sí' : /^no\b/.test(r) ? 'No' : /pend/.test(r) ? 'Pendiente' : '';
       const fr = fechaDeTexto(f.resenado); if (fr) { n.fechaResena = fr; n.resenado ||= 'Sí'; }
+      // «Reseñado: Z5516877X» → está reseñado y ese es su NIE
+      const nie = nieDeTexto(f.resenado); if (nie) { n.nie = nie; n.resenado ||= 'Sí'; }
     }
     if (f.documentacion && !/^(no|ninguna?|sin\b|nada|-)/.test(sinTildes(f.documentacion))) {
       n.documentos = f.documentacion.split(/\s*(?:,|;|\by\b|\+)\s*/).filter(Boolean).map(p => {
@@ -1982,7 +1993,7 @@ function mensajeTeams(n) {
     `Lugar nacimiento: ${[n.lugarNacimiento, n.pais && n.pais !== 'Marruecos' ? n.pais : ''].filter(Boolean).join(', ')}`,
     `F.entrada: ${fmtNum(n.fechaLlegada)}`,
     `Documentación: ${textoDocs(n)}`,
-    `Reseñado: ${textoResena(n)}`,
+    `Reseñado: ${n.nie || textoResena(n)}`,
     `Ubicación: ${n.ubicacion || ''}`,
   ].join('\n');
 }
@@ -2322,6 +2333,7 @@ const AYUDA_NINO = {
   ubicacion: 'Cama asignada: número de la litera + letra. A = arriba, B = abajo. Ej.: 54A',
   resenado: 'Si ya tiene hecha la reseña policial (registro con huellas y foto). «Pendiente» = todavía no.',
   fechaResena: 'Solo si está reseñado.',
+  nie: 'El NIE que le dan al reseñarlo. Ej.: Z1234567X. Si se pega del mensaje de Teams («Reseñado: Z5516877X») se rellena solo.',
   '#add-doc': 'Pasaporte, NIE, tarjeta sanitaria… con su fecha de caducidad: la app avisa 45 días antes. Si no tiene ninguno, déjalo vacío.',
   codigo: 'Nº de expediente, o un código propio si prefieres no usar el nombre. Ej.: EXP-014',
   edadEstimada: 'Solo si no se conoce la fecha de nacimiento. Ej.: 11',
@@ -2438,6 +2450,10 @@ function formNinoHTML(n) {
   <div class="grid2">
     <div class="field"><label>Reseñado</label><select name="resenado">${opt(RESENA, n.resenado)}</select></div>
     <div class="field"><label>Fecha de la reseña</label><input type="date" name="fechaResena" value="${esc(n.fechaResena)}"></div>
+  </div>
+  <div class="grid2">
+    <div class="field"><label>NIE (de la reseña)</label><input name="nie" value="${esc(n.nie)}" placeholder="Ej.: Z1234567X" style="text-transform:uppercase" autocapitalize="characters"></div>
+    <div></div>
   </div>
   <label>Documentación</label>
   <div class="list-edit" id="documentos">${n.documentos.map(d => filaDoc(d)).join('')}</div>
@@ -2597,12 +2613,14 @@ function abrirFormNino(existente, inicial = {}) {
     },
     alAceptar: dlg => {
       const f = dlg.querySelector('form');
-      for (const k of ['nombre', 'codigo', 'fechaNacimiento', 'anioNacimiento', 'edadEstimada', 'fechaLlegada', 'procedencia', 'traidoPor', 'pais', 'lugarNacimiento', 'ubicacion', 'movil', 'resenado', 'fechaResena', 'colegio', 'idiomas', 'nivelEspanol', 'alergias', 'medicacion', 'dieta', 'salud', 'observaciones'])
+      for (const k of ['nombre', 'codigo', 'fechaNacimiento', 'anioNacimiento', 'edadEstimada', 'fechaLlegada', 'procedencia', 'traidoPor', 'nie', 'pais', 'lugarNacimiento', 'ubicacion', 'movil', 'resenado', 'fechaResena', 'colegio', 'idiomas', 'nivelEspanol', 'alergias', 'medicacion', 'dieta', 'salud', 'observaciones'])
         n[k] = f.elements[k].value.trim();
       if (!n.nombre && !n.codigo) { toast('Pon un nombre o un código'); return false; }
       n.ubicacion = n.ubicacion.toUpperCase().replace(/\s+/g, '');
       if (n.fechaNacimiento) n.anioNacimiento = ''; // con la fecha completa ya no hace falta el año suelto
       n.traidoPor = quienTrajo(n.traidoPor);
+      n.nie = nieDeTexto(n.nie) || n.nie.toUpperCase().replace(/\s+/g, '');
+      if (n.nie && !n.resenado) n.resenado = 'Sí';
       const ocupa = n.ubicacion && D.ninos.find(x => x.id !== n.id && !x.baja && x.ubicacion === n.ubicacion);
       const cc = camasCentro();
       if (cc && n.ubicacion && !cc.todas.includes(n.ubicacion) && avisoCama !== n.ubicacion + '?') {
