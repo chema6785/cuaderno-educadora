@@ -2,7 +2,7 @@
 /* Cuaderno Educadora — interfaz. Todo el estado vive en `D` y se guarda cifrado vía window.api. */
 
 // ======================= Constantes =======================
-const VERSION_APP = '1.34.0'; // igual que package.json (preparar-web.js lo comprueba)
+const VERSION_APP = '1.34.1'; // igual que package.json (preparar-web.js lo comprueba)
 const ETIQUETAS = ['Conducta', 'Escuela', 'Salud', 'Emocional', 'Familia', 'Idioma', 'Convivencia', 'Logro', 'Ocio', 'Documentación'];
 const ANIMOS = {
   1: { face: '😢', txt: 'Muy mal' },
@@ -2138,7 +2138,7 @@ function eventosParte(f, h) {
   if (ingresos.length) lineas.push(`🟣${ingresos.length} ${ingresos.length === 1 ? 'nuevo ingreso' : 'nuevos ingresos'}`);
   const abs = D.ninos.flatMap(n => (n.abandonos || []).filter(x => dentro(x.fecha, x.hora)));
   if (abs.length) lineas.push(`🔴${abs.length} ${abs.length === 1 ? 'abandono' : 'abandonos'}`);
-  for (const n of D.ninos) for (const x of n.abandonos || []) if (x.vuelta && dentro(x.vuelta, x.horaVuelta)) lineas.push(`🟢Reingreso ${nombreNino(n)} ${x.horaVuelta.replace(':', '.')}h`);
+  for (const n of D.ninos) for (const x of n.abandonos || []) if (x.vuelta && dentro(x.vuelta, x.horaVuelta)) lineas.push(`🟢Reingreso ${nombreNino(n)}${n.ubicacion ? ` (${n.ubicacion})` : ''} ${x.horaVuelta.replace(':', '.')}h`);
   return lineas;
 }
 function cuentaCentro() {
@@ -2154,7 +2154,7 @@ function textoParte(f, horas, notas = {}) {
   const ab = cuentaCentro().ab.map(n => abandonoAbierto(n)).map(a => ({ a, n: D.ninos.find(x => (x.abandonos || []).includes(a)) }))
     .sort((x, y) => (x.a.fecha + x.a.hora).localeCompare(y.a.fecha + y.a.hora));
   return [cab, fmtNum(f), ...lineas, `ABANDONOS: ${ab.length}`,
-    ...ab.map(({ a, n }, i) => `${i + 1}. ${nombreNino(n)} desde el ${fmtNum(a.fecha)}${a.hora ? ` a las ${a.hora}` : ''}`)].join('\n');
+    ...ab.map(({ a, n }, i) => `${i + 1}. ${nombreNino(n)}${n.ubicacion ? ` (${n.ubicacion})` : ''} desde el ${fmtNum(a.fecha)}${a.hora ? ` a las ${a.hora}` : ''}`)].join('\n');
 }
 function abrirParteTeams() {
   const f = diaParte(), actual = f === diaParte() ? horaParteActual() : '';
@@ -2352,12 +2352,12 @@ function leerTeams(texto) {
   const bloque = /abandonos?\s*:?[^\n]*\n([\s\S]*)/i.exec(texto);
   if (bloque) for (const l of bloque[1].split(/\r?\n/)) {
     const a = /^\s*\d+\s*[.)-]\s*(.+?)\s+(?:desde(?:\s+el)?|el|-)\s+(\d{1,2}\s*\/\s*\d{1,2}\s*\/\s*\d{2,4})(?:\s+a\s+las\s+(\d{1,2}[:.]\d{2}))?/i.exec(l);
-    if (a) abandonos.push({ nombre: a[1].trim(), fecha: fechaDeTexto(a[2]), hora: (a[3] || '').replace('.', ':') });
+    if (a) abandonos.push({ nombre: a[1].replace(/\s*\([^)]*\)/g, '').trim(), fecha: fechaDeTexto(a[2]), hora: (a[3] || '').replace('.', ':') });
     else if (/^\s*\[\d/.test(l)) break; // empieza otro mensaje
   }
   // «🟢Reingreso Ismael El Yebiri 16.25h»
   const reingresos = [];
-  for (const m of texto.matchAll(/reingreso\s+(?:de(?:l)?\s+(?:menor\s+)?)?([^\n\d]+?)\s+(\d{1,2})[:.](\d{2})\s*h?/gi))
+  for (const m of texto.matchAll(/reingreso\s+(?:de(?:l)?\s+(?:menor\s+)?)?([^\n\d(]+?)\s+(?:\([^)\n]*\)\s*)?(\d{1,2})[:.](\d{2})\s*h?/gi))
     reingresos.push({ nombre: m[1].trim(), hora: `${m[2].padStart(2, '0')}:${m[3]}` });
   return { fichas, abandonos, reingresos };
 }
