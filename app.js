@@ -99,7 +99,32 @@ function edad(n) {
     if (t.getMonth() < b.getMonth() || (t.getMonth() === b.getMonth() && t.getDate() < b.getDate())) e--;
     return `${e} años`;
   }
+  if (n.anioNacimiento) {
+    const e = new Date().getFullYear() - Number(n.anioNacimiento);
+    return `${e - 1}-${e} años (nac. ${n.anioNacimiento})`;
+  }
   return n.edadEstimada ? `${n.edadEstimada} años (aprox.)` : '';
+}
+// Fecha de nacimiento para mostrar: completa, o solo el año (pendiente)
+function textoNacimiento(n) {
+  if (n.fechaNacimiento) return `${fmtNum(n.fechaNacimiento)} (${edad(n)})`;
+  if (n.anioNacimiento) return `Año ${n.anioNacimiento}, falta día y mes (${edad(n).replace(/ \(nac\. \d+\)/, '')})`;
+  return '';
+}
+// «CNP» → «Policía Nacional (CNP)», etc.
+function quienTrajo(s) {
+  s = (s || '').trim(); if (!s) return '';
+  const t = sinTildes(s);
+  if (/\bcnp\b|policia nacional|\bpn\b/.test(t)) return 'Policía Nacional (CNP)';
+  if (/guardia civil|\bgc\b|benemerita/.test(t)) return 'Guardia Civil';
+  if (/policia local|\bpl\b|policia municipal/.test(t)) return 'Policía Local';
+  if (/cruz roja/.test(t)) return 'Cruz Roja';
+  if (/fiscal/.test(t)) return 'Fiscalía de Menores';
+  return s.charAt(0).toUpperCase() + s.slice(1);
+}
+function traidoPorDe(t) {
+  const m = /\b(?:tra[ií]d[oa]s?|trasladad[oa]s?|acompa[ñn]ad[oa]s?|llevad[oa]s?)\s+(?:por|de)\s+(?:la\s+|el\s+|los\s+)?([^\n\r,.;(]+)/i.exec(t || '');
+  return m ? quienTrajo(m[1].split(/\s+(?:el d[ií]a|a las|sobre las|hoy|ayer)\b/i)[0]) : '';
 }
 function nombreNino(n) { return n ? (n.nombre || n.codigo || 'Sin nombre') : ''; }
 function iniciales(n) {
@@ -817,10 +842,11 @@ function tFicha(n) {
   <div class="facts">
     <div class="card"><div class="card-title"><h2>Datos de ingreso</h2><button class="btn small" data-action="mensajeTeams" data-id="${n.id}">📤 Mensaje para Teams</button></div><dl>
       ${fila('Nombre', n.nombre)}
-      ${fila('Fecha de nacimiento', n.fechaNacimiento && `${fmtNum(n.fechaNacimiento)} (${edad(n)})`)}
+      ${fila('Fecha de nacimiento', textoNacimiento(n))}
       ${fila('Lugar de nacimiento', [n.lugarNacimiento, n.pais].filter(Boolean).join(', '))}
       ${fila('Fecha de entrada', n.fechaLlegada && fmtNum(n.fechaLlegada) + ` (hace ${diasEntre(n.fechaLlegada, hoy)} días)`)}
       ${fila('Centro de procedencia', n.procedencia)}
+      ${fila('Traído por', n.traidoPor)}
       ${fila('Documentación', textoDocs(n))}
       ${fila('Reseñado', textoResena(n) || 'Sin indicar')}
       ${fila('Ubicación (cama)', textoCama(n.ubicacion))}
@@ -830,7 +856,7 @@ function tFicha(n) {
       : `<button class="btn small" style="margin-top:12px" data-action="editarNino" data-id="${n.id}">📷 Añadir foto</button>`}
     </div>
     ${(otros => otros.trim() ? `<div class="card"><div class="card-title"><h2>Otros datos</h2></div><dl>${otros}</dl></div>` : '')(
-      fila('Código / expediente', n.codigo) + fila('Edad estimada', !n.fechaNacimiento && n.edadEstimada ? n.edadEstimada + ' años' : '') +
+      fila('Código / expediente', n.codigo) + fila('Edad estimada', !n.fechaNacimiento && !n.anioNacimiento && n.edadEstimada ? n.edadEstimada + ' años' : '') +
       fila('Idiomas', n.idiomas) + fila('Nivel de español', n.nivelEspanol) + fila('Colegio / curso', n.colegio))}
     ${recuentoNino(n)}
     <div class="card"><div class="card-title"><h2>Salud y cuidados</h2></div><dl>
@@ -1726,6 +1752,7 @@ const sinTildes = s => (s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowe
 function claveCampo(etq) {
   const e = sinTildes(etq).replace(/[^a-z ]/g, ' ').replace(/\s+/g, ' ').trim();
   if (/procedencia|procede de|centro (de )?(origen|anterior)/.test(e)) return 'procedencia';
+  if (/^(traid[oa]|trasladad[oa]|acompanad[oa]|llevad[oa])( por)?$|^quien (lo|la) (trajo|trae)/.test(e)) return 'traidoPor';
   if (/lugar( de)? n|nacid[oa] en|ciudad/.test(e)) return 'lugarNacimiento';
   // admite erratas: «F.nscimiento», «F nac», «Fecha nacim.»…
   if (/^(f|fecha|fec|fch|fha)( de)? ?n[a-z]*$|nacimiento|nascimiento|nscimiento/.test(e)) return 'fechaNacimiento';
@@ -1781,7 +1808,7 @@ function leerTeams(texto) {
   const re = /([A-Za-zÁÉÍÓÚÜáéíóúüÑñ.][A-Za-zÁÉÍÓÚÜáéíóúüÑñ. ]{1,30}?)[ \t]*[:=][ \t]*/g;
   // Si no hay coma entre campos («nombre: adam atlantida fecha nacimiento: …») la etiqueta capturada
   // arrastra palabras del valor anterior: se quitan las del principio que no son de etiqueta.
-  const VOCAB = new Set('nombre y apellidos completo fecha f fec fch de del nacimiento nac lugar entrada ingreso llegada documentacion documentos documento resenado resenada resena ubicacion cama litera habitacion pais nacionalidad menor ciudad procedencia nacido nacida en centro origen anterior'.split(' '));
+  const VOCAB = new Set('nombre y apellidos completo fecha f fec fch de del nacimiento nac lugar entrada ingreso llegada documentacion documentos documento resenado resenada resena ubicacion cama litera habitacion pais nacionalidad menor ciudad procedencia nacido nacida en centro origen anterior traido traida acompanado acompanada trasladado trasladada'.split(' '));
   const marcas = [];
   let m;
   while ((m = re.exec(texto))) {
@@ -1798,7 +1825,7 @@ function leerTeams(texto) {
     const valor = texto.slice(mk.desde, fin).split(/\r?\n/)[0].replace(/[\s,;·|]+$/, '').trim();
     if (mk.k === 'nombre' || !actual) {
       const antes = texto.slice(finAnterior, mk.inicio);
-      actual = { _fechaMsg: fechaMensaje(antes), _procede: procedenciaDe(antes) };
+      actual = { _fechaMsg: fechaMensaje(antes), _procede: procedenciaDe(antes), _traido: traidoPorDe(antes) };
       crudas.push(actual);
     }
     if (valor && !(mk.k in actual)) actual[mk.k] = valor;
@@ -1809,7 +1836,11 @@ function leerTeams(texto) {
   const fichas = crudas.filter(f => f.nombre || f.fechaNacimiento || f.ubicacion).map(f => {
     const n = { id: uid(), contactos: [], documentos: [], objetivos: [] };
     if (f.nombre) n.nombre = capitalizar(f.nombre);
-    if (f.fechaNacimiento) n.fechaNacimiento = fechaDeTexto(f.fechaNacimiento);
+    if (f.fechaNacimiento) {
+      n.fechaNacimiento = fechaDeTexto(f.fechaNacimiento);
+      const anio = !n.fechaNacimiento && /\b(19[89]\d|20[0-3]\d)\b/.exec(f.fechaNacimiento);
+      if (anio) n.anioNacimiento = anio[1]; // «2014 (pendiente)»: solo se sabe el año
+    }
     n.fechaLlegada = fechaDeTexto(f.fechaLlegada) || f._fechaMsg || '';
     if (f.lugarNacimiento) {
       const [lugar, pais] = f.lugarNacimiento.split(/\s*[,(]\s*/);
@@ -1835,6 +1866,7 @@ function leerTeams(texto) {
       });
     }
     if (f.procedencia || f._procede) n.procedencia = f.procedencia || f._procede;
+    if (f.traidoPor || f._traido) n.traidoPor = quienTrajo(f.traidoPor) || f._traido;
     return n;
   });
   // Lista de abandonos del parte: «1. Nombre Apellido desde 11/12/2026 a las 15:15»
@@ -1862,9 +1894,9 @@ function abrirPegarTeams() {
     if (!res.fichas.length && !res.abandonos.length) { v.innerHTML = '<p class="muted">Cuando pegues el texto, aquí verás lo que la app ha entendido.</p>'; return; }
     const fichas = res.fichas.map(n => `<div class="card" style="padding:12px 14px;margin-top:10px">
       <strong>${esc(n.nombre || '(sin nombre)')}</strong> ${existe(n) ? '<span class="chip amber">Ya existe: no se creará</span>' : '<span class="chip teal">Nueva ficha</span>'}
-      <dl style="margin-top:8px">${[['Fecha de nacimiento', fmtNum(n.fechaNacimiento)], ['Lugar de nacimiento', [n.lugarNacimiento, n.pais].filter(Boolean).join(', ')],
+      <dl style="margin-top:8px">${[['Fecha de nacimiento', textoNacimiento(n)], ['Lugar de nacimiento', [n.lugarNacimiento, n.pais].filter(Boolean).join(', ')],
         ['Fecha de entrada', fmtNum(n.fechaLlegada)], ['Documentación', textoDocs(n)], ['Reseñado', textoResena(n)], ['Ubicación (cama)', textoCama(n.ubicacion)],
-        ['Centro de procedencia', n.procedencia]]
+        ['Centro de procedencia', n.procedencia], ['Traído por', n.traidoPor]]
         .map(([k, x]) => `<dt>${k}</dt><dd>${x ? esc(x) : '<span class="muted">—</span>'}</dd>`).join('')}</dl></div>`).join('');
     const ab = res.abandonos.length ? `<div class="section-label" style="margin-top:16px">Abandonos en el mensaje</div>` + res.abandonos.map((a, i) => {
       const n = buscarPorNombre(a.nombre);
@@ -1917,9 +1949,9 @@ function abrirPegarTeams() {
 // Mismo formato que los mensajes de ingreso que se mandan en Teams
 function mensajeTeams(n) {
   return [
-    `🟣Nuevo ingreso${n.procedencia ? ' procedente de ' + n.procedencia : ''}`,
+    `🟣Nuevo ingreso${n.procedencia ? ' procedente de ' + n.procedencia : ''}${n.traidoPor ? ' traído por ' + n.traidoPor.replace(/^Policía Nacional \(CNP\)$/, 'CNP') : ''}`,
     `Nombre: ${n.nombre || n.codigo || ''}`,
-    `F.nacimiento: ${n.fechaNacimiento ? fmtNum(n.fechaNacimiento) : (n.edadEstimada ? `(${n.edadEstimada} años aprox.)` : '')}`,
+    `F.nacimiento: ${n.fechaNacimiento ? fmtNum(n.fechaNacimiento) : n.anioNacimiento ? `${n.anioNacimiento} (pendiente)` : (n.edadEstimada ? `(${n.edadEstimada} años aprox.)` : '')}`,
     `Lugar nacimiento: ${[n.lugarNacimiento, n.pais && n.pais !== 'Marruecos' ? n.pais : ''].filter(Boolean).join(', ')}`,
     `F.entrada: ${fmtNum(n.fechaLlegada)}`,
     `Documentación: ${textoDocs(n)}`,
@@ -2253,7 +2285,8 @@ async function pintarHuella() {
 // Clave = name del campo (o selector CSS si empieza por . o #). Se muestran debajo del campo.
 const AYUDA_NINO = {
   nombre: 'Nombre y apellidos como figuran en el ingreso. Ej.: Adam Atlantida',
-  fechaNacimiento: 'La que consta en la documentación o en el ingreso. Ej.: 05/09/2012. La edad se calcula sola.',
+  fechaNacimiento: 'La que consta en la documentación o en el ingreso. Ej.: 05/09/2012. La edad se calcula sola. Si de momento solo se sabe el año (p. ej. «2014 (pendiente)»), déjala vacía y pon el año debajo.',
+  traidoPor: 'Quién lo trajo al centro. Ej.: Policía Nacional (CNP). Se rellena solo al pegar «traído por CNP» desde Teams.',
   lugarNacimiento: 'Ciudad o pueblo donde nació. Ej.: Fez',
   pais: 'Ej.: Marruecos',
   fechaLlegada: 'Día en que entró en el centro. Ej.: 01/12/2026',
@@ -2354,7 +2387,8 @@ function formNinoHTML(n) {
   <div class="section-label">Datos de ingreso</div>
   <div class="grid2">
     <div class="field"><label>Nombre</label><input name="nombre" value="${esc(n.nombre)}"></div>
-    <div class="field"><label>Fecha de nacimiento</label><input type="date" name="fechaNacimiento" value="${esc(n.fechaNacimiento)}"></div>
+    <div class="field"><label>Fecha de nacimiento</label><input type="date" name="fechaNacimiento" value="${esc(n.fechaNacimiento)}">
+      <div class="row" style="gap:8px;margin-top:6px;align-items:center;flex-wrap:nowrap"><span class="tiny muted" style="white-space:nowrap">Si solo se sabe el año:</span><input type="number" name="anioNacimiento" min="1990" max="2035" placeholder="2014" value="${esc(n.anioNacimiento)}" style="width:100px"></div></div>
   </div>
   <div class="grid2">
     <div class="field"><label>Lugar de nacimiento</label><input name="lugarNacimiento" value="${esc(n.lugarNacimiento)}" list="lugares" placeholder="Fez, Tánger, Tetuán…"></div>
@@ -2363,6 +2397,11 @@ function formNinoHTML(n) {
   <div class="grid2">
     <div class="field"><label>Fecha de entrada</label><input type="date" name="fechaLlegada" value="${esc(n.fechaLlegada || hoyISO())}"></div>
     <div class="field"><label>Centro de procedencia</label><input name="procedencia" value="${esc(n.procedencia)}" placeholder="Si viene de otro centro de acogida"></div>
+  </div>
+  <div class="grid2">
+    <div class="field"><label>Traído por</label><input name="traidoPor" value="${esc(n.traidoPor)}" list="traidos" placeholder="Policía Nacional (CNP), Guardia Civil…">
+      <datalist id="traidos">${['Policía Nacional (CNP)', 'Guardia Civil', 'Policía Local', 'Cruz Roja', 'Fiscalía de Menores', 'Personal del centro de procedencia', 'Familia'].map(x => `<option value="${x}">`).join('')}</datalist></div>
+    <div></div>
   </div>
   <div class="grid2">
     <div class="field"><label>Ubicación (cama)</label><input name="ubicacion" value="${esc(n.ubicacion)}" placeholder="Ej.: 54A (A = arriba, B = abajo)" style="text-transform:uppercase" autocapitalize="characters" list="camas-libres">${(cc => cc ? `<small class="hint">Quedan <strong>${cc.libres.length}</strong> camas libres de ${cc.total}${cc.libres.length ? `: ${esc(cc.libres.slice(0, 8).join(", "))}${cc.libres.length > 8 ? "…" : ""}` : ""}.</small><datalist id="camas-libres">${cc.libres.map(c => `<option value="${c}">`).join("")}</datalist>` : "")(camasCentro())}</div>
@@ -2530,10 +2569,12 @@ function abrirFormNino(existente, inicial = {}) {
     },
     alAceptar: dlg => {
       const f = dlg.querySelector('form');
-      for (const k of ['nombre', 'codigo', 'fechaNacimiento', 'edadEstimada', 'fechaLlegada', 'procedencia', 'pais', 'lugarNacimiento', 'ubicacion', 'movil', 'resenado', 'fechaResena', 'colegio', 'idiomas', 'nivelEspanol', 'alergias', 'medicacion', 'dieta', 'salud', 'observaciones'])
+      for (const k of ['nombre', 'codigo', 'fechaNacimiento', 'anioNacimiento', 'edadEstimada', 'fechaLlegada', 'procedencia', 'traidoPor', 'pais', 'lugarNacimiento', 'ubicacion', 'movil', 'resenado', 'fechaResena', 'colegio', 'idiomas', 'nivelEspanol', 'alergias', 'medicacion', 'dieta', 'salud', 'observaciones'])
         n[k] = f.elements[k].value.trim();
       if (!n.nombre && !n.codigo) { toast('Pon un nombre o un código'); return false; }
       n.ubicacion = n.ubicacion.toUpperCase().replace(/\s+/g, '');
+      if (n.fechaNacimiento) n.anioNacimiento = ''; // con la fecha completa ya no hace falta el año suelto
+      n.traidoPor = quienTrajo(n.traidoPor);
       const ocupa = n.ubicacion && D.ninos.find(x => x.id !== n.id && !x.baja && x.ubicacion === n.ubicacion);
       const cc = camasCentro();
       if (cc && n.ubicacion && !cc.todas.includes(n.ubicacion) && avisoCama !== n.ubicacion + '?') {
@@ -2674,8 +2715,8 @@ function htmlInforme(n, op) {
 
   ${op.datos ? `<div class="cols">
     <div><h2>Datos de ingreso</h2><table>
-      ${fila('Nombre', n.nombre)}${n.fechaNacimiento ? fila('Fecha de nacimiento', `${fmtNum(n.fechaNacimiento)} (${edad(n)})`) : fila('Edad', edad(n))}
-      ${fila('Lugar de nacimiento', [n.lugarNacimiento, n.pais].filter(Boolean).join(', '))}${fila('Fecha de entrada', fmtNum(n.fechaLlegada))}${fila('Centro de procedencia', n.procedencia)}
+      ${fila('Nombre', n.nombre)}${n.fechaNacimiento || n.anioNacimiento ? fila('Fecha de nacimiento', textoNacimiento(n)) : fila('Edad', edad(n))}
+      ${fila('Lugar de nacimiento', [n.lugarNacimiento, n.pais].filter(Boolean).join(', '))}${fila('Fecha de entrada', fmtNum(n.fechaLlegada))}${fila('Centro de procedencia', n.procedencia)}${fila('Traído por', n.traidoPor)}
       ${fila('Documentación', textoDocs(n))}${fila('Reseñado', textoResena(n))}${fila('Ubicación (cama)', textoCama(n.ubicacion))}
       ${fila('Código', n.codigo)}${fila('Idiomas', n.idiomas)}${fila('Nivel de español', n.nivelEspanol)}${fila('Colegio / curso', n.colegio)}
     </table>
