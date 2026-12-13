@@ -2,7 +2,7 @@
 /* Cuaderno Educadora — interfaz. Todo el estado vive en `D` y se guarda cifrado vía window.api. */
 
 // ======================= Constantes =======================
-const VERSION_APP = '1.31.0'; // igual que package.json (preparar-web.js lo comprueba)
+const VERSION_APP = '1.32.0'; // igual que package.json (preparar-web.js lo comprueba)
 const ETIQUETAS = ['Conducta', 'Escuela', 'Salud', 'Emocional', 'Familia', 'Idioma', 'Convivencia', 'Logro', 'Ocio', 'Documentación'];
 const ANIMOS = {
   1: { face: '😢', txt: 'Muy mal' },

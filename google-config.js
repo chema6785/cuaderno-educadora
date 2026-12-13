@@ -3,7 +3,7 @@
 // que dar permiso con su propia cuenta. La app solo puede ver los archivos que ella misma crea.
 // webClientId: cliente «Aplicación web» · desktopClientId/Secret: cliente «App de escritorio».
 const GOOGLE_CFG = {
-  webClientId: '',
+  webClientId: '956678859792-4jhikjllto6srhutkhpnv6urcjreq5nl.apps.googleusercontent.com',
   desktopClientId: '',
   desktopClientSecret: '',
 };
