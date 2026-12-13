@@ -617,3 +617,5 @@ img.avatar, .med-foto, .rec-foto img, .cara img { object-position: 50% 22%; }
 /* Medicación puntual */
 .aviso-alergia { background: #fdf0ec; color: var(--coral); border: 1px solid #f1c3b6; border-radius: 8px; padding: 8px 12px; font-weight: 600; margin-bottom: 10px; }
 @media (max-width: 600px) { .view-head .actions { flex-wrap: wrap; } .view-head .actions .btn { flex: 1 1 auto; } }
+.ab-btn-vuelto { background: #fdf0ec; border-color: #f1c3b6; color: var(--coral); font-weight: 600; }
+@media (max-width: 600px) { .kid-head .actions { flex-wrap: wrap; } }

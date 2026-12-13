@@ -2,7 +2,7 @@
 /* Cuaderno Educadora — interfaz. Todo el estado vive en `D` y se guarda cifrado vía window.api. */
 
 // ======================= Constantes =======================
-const VERSION_APP = '1.28.0'; // igual que package.json (preparar-web.js lo comprueba)
+const VERSION_APP = '1.28.1'; // igual que package.json (preparar-web.js lo comprueba)
 const ETIQUETAS = ['Conducta', 'Escuela', 'Salud', 'Emocional', 'Familia', 'Idioma', 'Convivencia', 'Logro', 'Ocio', 'Documentación'];
 const ANIMOS = {
   1: { face: '😢', txt: 'Muy mal' },
@@ -692,6 +692,7 @@ function vNino() {
     </div>
     <div class="actions row">
       <button class="btn" data-action="editarNino" data-id="${n.id}">✎ Editar ficha</button>
+      ${n.baja ? '' : abandonoAbierto(n) ? `<button class="btn ab-btn-vuelto" data-action="abVuelto" data-id="${n.id}">✓ Ha vuelto</button>` : `<button class="btn" data-action="abNuevo" data-id="${n.id}" title="Apuntar que se ha ido del centro sin permiso">🏃 Abandono</button>`}
       <button class="btn primary" data-action="informe" data-id="${n.id}">📄 Informe PDF</button>
     </div>
   </div>
