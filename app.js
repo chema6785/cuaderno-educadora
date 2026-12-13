@@ -2,7 +2,7 @@
 /* Cuaderno Educadora — interfaz. Todo el estado vive en `D` y se guarda cifrado vía window.api. */
 
 // ======================= Constantes =======================
-const VERSION_APP = '1.25.0'; // igual que package.json (preparar-web.js lo comprueba)
+const VERSION_APP = '1.26.0'; // igual que package.json (preparar-web.js lo comprueba)
 const ETIQUETAS = ['Conducta', 'Escuela', 'Salud', 'Emocional', 'Familia', 'Idioma', 'Convivencia', 'Logro', 'Ocio', 'Documentación'];
 const ANIMOS = {
   1: { face: '😢', txt: 'Muy mal' },
@@ -678,6 +678,7 @@ function vNino() {
   return `
   <div class="nino-nav">
     <button class="back" data-nav="ninos">← Todos los niños</button>
+    <button class="btn small nino-pegar" data-action="pegarTeams" title="Añadir otro niño pegando su mensaje de ingreso de Teams">📋 <span>Pegar otro de Teams</span></button>
     ${v.total > 1 ? `<div class="nino-pasar">${flecha(v.ant, -1, '‹ Anterior')}<span class="muted tiny">${v.pos} de ${v.total}</span>${flecha(v.sig, 1, 'Siguiente ›')}</div>` : ''}
   </div>
   <div class="kid-head">

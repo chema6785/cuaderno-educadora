@@ -603,3 +603,5 @@ img.avatar, .med-foto, .rec-foto img, .cara img { object-position: 50% 22%; }
 .nino-nav .back { margin-bottom: 0; }
 .nino-pasar { display: flex; align-items: center; gap: 8px; }
 .nino-pasar .btn[disabled] { opacity: .4; cursor: default; }
+.nino-nav .nino-pegar { margin-left: auto; }
+@media (max-width: 600px) { .nino-nav .nino-pegar span { display: none; } .nino-nav .nino-pegar::after { content: 'Teams'; } }
