@@ -2,7 +2,7 @@
 /* Cuaderno Educadora — interfaz. Todo el estado vive en `D` y se guarda cifrado vía window.api. */
 
 // ======================= Constantes =======================
-const VERSION_APP = '1.26.0'; // igual que package.json (preparar-web.js lo comprueba)
+const VERSION_APP = '1.27.0'; // igual que package.json (preparar-web.js lo comprueba)
 const ETIQUETAS = ['Conducta', 'Escuela', 'Salud', 'Emocional', 'Familia', 'Idioma', 'Convivencia', 'Logro', 'Ocio', 'Documentación'];
 const ANIMOS = {
   1: { face: '😢', txt: 'Muy mal' },
@@ -401,7 +401,7 @@ function normalizar() {
   // Las tomas de medicación se guardan más tiempo (un año y poco)
   D.tomas = D.tomas.filter(x => x.fecha >= addDays(hoyISO(), -400));
   D.ajustes ||= {}; D.ajustes.bloqueoMin ??= 10;
-  for (const n of D.ninos) { n.contactos ||= []; n.objetivos ||= []; n.documentos ||= []; n.idiomas ||= ''; }
+  for (const n of D.ninos) { n.contactos ||= []; n.objetivos ||= []; n.documentos ||= []; n.idiomas ||= ''; n.abandonos ||= []; }
   tomarHuellas();
   espejoAvisos();
 }
@@ -538,6 +538,7 @@ function vInicio() {
       </div>
     </div>
     <div class="dash-col">
+      ${tarjetaFuera()}
       ${tarjetaMedicacion()}
       ${docs.length ? `<div class="card"><div class="card-title"><h2>Documentos</h2></div>
         <table class="simple">${docs.map(({ n, d, vencido }) => `<tr data-action="abrirNino" data-id="${n.id}" data-tab="ficha" style="cursor:pointer">
@@ -609,7 +610,7 @@ function montarNinos() {
         <div class="info">
           <div class="name">${esc(nombreNino(n))}</div>
           <div class="meta">${esc([edad(n), n.lugarNacimiento || n.pais, n.ubicacion && '🛏 ' + textoCama(n.ubicacion)].filter(Boolean).join(' · '))}</div>
-          <div class="mood-last muted">${n.baja ? 'Salió ' + fmtFecha(n.fechaBaja) : (ultimoAnimo(n.id) || 'Sin notas')}</div>
+          <div class="mood-last muted">${n.baja ? 'Salió ' + fmtFecha(n.fechaBaja) : abandonoAbierto(n) ? `<span style="color:var(--coral)">🏃 Fuera desde ${esc(cuandoAb(abandonoAbierto(n)))}</span>` : (ultimoAnimo(n.id) || 'Sin notas')}</div>
         </div>
       </div>`;
     if (!lista.length) {
@@ -671,6 +672,7 @@ function vNino() {
     n.dieta && `<span class="chip amber">🍽 ${esc(n.dieta)}</span>`,
     (c => c && `<span class="chip teal" title="Tratamientos en curso">💊 ${c} ${c === 1 ? 'tratamiento' : 'tratamientos'}</span>`)(tratamientosDe(n.id).filter(t => tratActivo(t, hoyISO())).length),
     n.baja && `<span class="chip coral">Salió el ${fmtFecha(n.fechaBaja)}</span>`,
+    chipFuera(n),
   ].filter(Boolean).join('');
   const v = vecinosNino(n);
   const flecha = (x, d, txt) => x ? `<button class="btn small" data-action="abrirNino" data-id="${x.id}" data-tab="${S.tab}" title="${esc(nombreNino(x))}${x.ubicacion ? ' · ' + esc(textoCama(x.ubicacion)) : ''}">${txt}</button>`
@@ -900,6 +902,7 @@ function tFicha(n) {
       ${fila('Alergias', n.alergias || 'Ninguna conocida')}${fila('Otras indicaciones de medicación', n.medicacion)}${fila('Dieta / religión', n.dieta)}${fila('Observaciones', n.salud)}
     </dl></div>
     ${tarjetaTratamientos(n)}
+    ${tarjetaAbandonos(n)}
     <div class="card"><div class="card-title"><h2>Contactos</h2></div>
       ${n.contactos.length ? `<table class="simple"><tr><th>Rol</th><th>Nombre</th><th>Teléfono / email</th></tr>${n.contactos.map(c => `<tr><td>${esc(c.rol)}</td><td>${esc(c.nombre)}</td><td>${esc(c.telefono)}</td></tr>`).join('')}</table>` : '<div class="empty">Sin contactos. Añádelos en «Editar ficha».</div>'}
     </div>
@@ -1374,7 +1377,7 @@ function tileRec(n, f, k) {
   }
   const foto = D.ajustes.recFotos ? `<span class="rec-foto">${n.foto ? `<img src="${esc(srcCara(n))}" alt="">` : `<span class="rec-ini">${esc(iniciales(n))}</span>`}${hora ? '<i class="rec-ok">✓</i>' : ''}</span>` : '';
   return `<button class="rec-tile ${hora ? 'on' : ''} ${foto ? 'con-foto' : ''}" data-action="recToggle" data-id="${n.id}" title="${esc(nombreNino(n))}">${foto}
-    <b>${esc(n.ubicacion || iniciales(n))}</b><span class="rec-nom">${esc(nombreNino(n))}</span><span class="rec-hora">${extra}</span></button>`;
+    <b>${esc(n.ubicacion || iniciales(n))}</b><span class="rec-nom">${abandonoAbierto(n) ? '🏃 ' : ''}${esc(nombreNino(n))}</span><span class="rec-hora">${extra || (abandonoAbierto(n) ? '<span class="rec-alerta">fuera</span>' : '')}</span></button>`;
 }
 function tablaRecuento(f, lista) {
   const celda = (n, t) => { const h = registro(f, n.id)?.[t.k];
@@ -1775,6 +1778,104 @@ function ensenarPictos(items, titulo = '') {
   try { capa.requestFullscreen?.().catch(() => {}); } catch (_) {}
 }
 
+// ======================= Abandonos (fugas) =======================
+// Cada niño guarda su historial en n.abandonos = [{ id, fecha, hora, nota, policia, coordinacion, vuelta, horaVuelta, notaVuelta }].
+// Mientras no tiene «vuelta», el niño está «fuera»: sigue activo (no es una salida del centro).
+const abandonosDe = n => (n.abandonos || []).slice().sort((a, b) => (b.fecha + (b.hora || '')).localeCompare(a.fecha + (a.hora || '')));
+const abandonoAbierto = n => (n.abandonos || []).find(a => !a.vuelta);
+const ninosFuera = () => D.ninos.filter(n => !n.baja && abandonoAbierto(n));
+function tiempoFuera(a, hastaF, hastaH) {
+  const ini = new Date(`${a.fecha}T${a.hora || '12:00'}:00`);
+  const fin = hastaF ? new Date(`${hastaF}T${hastaH || '12:00'}:00`) : new Date();
+  const h = Math.max(0, Math.round((fin - ini) / 3600000));
+  return h < 48 ? `${h} h` : `${Math.floor(h / 24)} días`;
+}
+const cuandoAb = a => `${fmtNum(a.fecha)}${a.hora ? ' a las ' + a.hora : ''}`;
+function textoAbandono(a) {
+  const avisos = [a.policia && 'Policía avisada', a.coordinacion && 'coordinación avisada'].filter(Boolean).join(', ');
+  return `Salió el ${cuandoAb(a)}` + (a.vuelta ? ` · volvió el ${fmtNum(a.vuelta)}${a.horaVuelta ? ' a las ' + a.horaVuelta : ''} (${tiempoFuera(a, a.vuelta, a.horaVuelta)} fuera)` : ` · sigue fuera (${tiempoFuera(a)})`)
+    + (avisos ? ` · ${avisos}` : '');
+}
+function chipFuera(n) {
+  const a = abandonoAbierto(n);
+  return a && !n.baja ? `<span class="chip coral" title="Abandono sin vuelta registrada">🏃 Fuera desde ${esc(cuandoAb(a))} (${tiempoFuera(a)})</span>` : '';
+}
+function abrirFormAbandono(n, a) {
+  const nuevo = !a;
+  a = a ? { ...a } : { id: uid(), fecha: hoyISO(), hora: new Date().toTimeString().slice(0, 5) };
+  modal({
+    titulo: nuevo ? `🏃 Abandono de ${nombreNino(n)}` : 'Editar abandono', ok: 'Guardar',
+    cuerpo: `<div class="grid2"><div class="field"><label>Fecha en que se fue</label><input type="date" name="fecha" value="${esc(a.fecha)}"></div>
+      <div class="field"><label>Hora</label><input type="time" name="hora" value="${esc(a.hora || '')}"></div></div>
+      <div class="field"><label>Qué pasó</label><textarea name="nota" style="min-height:70px" placeholder="Ej.: No volvió del colegio · Saltó la valla del patio · Se fue con otros chicos…">${esc(a.nota || '')}</textarea></div>
+      <label class="check"><input type="checkbox" name="policia" ${a.policia ? 'checked' : ''}> Se ha avisado a la Policía (denuncia / comunicación)</label>
+      <label class="check"><input type="checkbox" name="coordinacion" ${a.coordinacion ? 'checked' : ''}> Se ha avisado a coordinación</label>
+      <div class="section-label" style="margin-top:14px">Vuelta (déjalo vacío si sigue fuera)</div>
+      <div class="grid2"><div class="field"><label>Fecha de vuelta</label><input type="date" name="vuelta" value="${esc(a.vuelta || '')}"></div>
+      <div class="field"><label>Hora</label><input type="time" name="horaVuelta" value="${esc(a.horaVuelta || '')}"></div></div>
+      <div class="field"><label>Cómo volvió</label><input name="notaVuelta" value="${esc(a.notaVuelta || '')}" list="como-vuelve" placeholder="Vino solo · Traído por la Policía…">
+      <datalist id="como-vuelve">${['Vino solo', 'Traído por la Policía Nacional (CNP)', 'Traído por la Guardia Civil', 'Traído por la Policía Local', 'Localizado por el personal del centro'].map(x => `<option value="${x}">`).join('')}</datalist></div>
+      <p class="muted tiny" style="margin:6px 0 0">Si no va a volver, usa «Registrar salida del centro» en su ficha.</p>`,
+    alAceptar: dlg => {
+      const f = dlg.querySelector('form').elements;
+      if (!f.fecha.value) { toast('Pon la fecha'); return false; }
+      if (f.vuelta.value && (f.vuelta.value + (f.horaVuelta.value || '23:59')) < (f.fecha.value + (f.hora.value || '00:00'))) { toast('La vuelta no puede ser antes de la salida'); return false; }
+      Object.assign(a, { fecha: f.fecha.value, hora: f.hora.value, nota: f.nota.value.trim(), policia: f.policia.checked, coordinacion: f.coordinacion.checked,
+        vuelta: f.vuelta.value, horaVuelta: f.vuelta.value ? f.horaVuelta.value : '', notaVuelta: f.vuelta.value ? f.notaVuelta.value.trim() : '' });
+      n.abandonos ||= [];
+      const i = n.abandonos.findIndex(x => x.id === a.id);
+      if (i >= 0) n.abandonos[i] = a; else n.abandonos.push(a);
+      guardar(); render(); toast(nuevo ? '🏃 Abandono apuntado' : 'Guardado');
+    },
+  });
+}
+function haVuelto(n) {
+  const a = abandonoAbierto(n); if (!a) return;
+  const ahora = new Date().toTimeString().slice(0, 5);
+  modal({
+    titulo: `✓ ${nombreNino(n)} ha vuelto`, ok: 'Guardar vuelta',
+    cuerpo: `<p class="muted" style="margin-top:0">Se fue el ${esc(cuandoAb(a))}.</p>
+      <div class="grid2"><div class="field"><label>Fecha de vuelta</label><input type="date" name="vuelta" value="${hoyISO()}"></div>
+      <div class="field"><label>Hora</label><input type="time" name="horaVuelta" value="${ahora}"></div></div>
+      <div class="field"><label>Cómo volvió</label><input name="notaVuelta" list="como-vuelve2" placeholder="Vino solo · Traído por la Policía…">
+      <datalist id="como-vuelve2">${['Vino solo', 'Traído por la Policía Nacional (CNP)', 'Traído por la Guardia Civil', 'Traído por la Policía Local', 'Localizado por el personal del centro'].map(x => `<option value="${x}">`).join('')}</datalist></div>`,
+    alAceptar: dlg => {
+      const f = dlg.querySelector('form').elements;
+      if ((f.vuelta.value + (f.horaVuelta.value || '23:59')) < (a.fecha + (a.hora || '00:00'))) { toast('La vuelta no puede ser antes de la salida'); return false; }
+      a.vuelta = f.vuelta.value || hoyISO(); a.horaVuelta = f.horaVuelta.value; a.notaVuelta = f.notaVuelta.value.trim();
+      guardar(); render(); toast(`✓ Vuelta apuntada (${tiempoFuera(a, a.vuelta, a.horaVuelta)} fuera)`);
+    },
+  });
+}
+// Tarjeta en la ficha del niño
+function tarjetaAbandonos(n) {
+  const lista = abandonosDe(n), abierto = abandonoAbierto(n);
+  const boton = n.baja ? '' : abierto ? `<button class="btn small primary" data-action="abVuelto" data-id="${n.id}">✓ Ha vuelto</button>`
+    : `<button class="btn small" data-action="abNuevo" data-id="${n.id}">🏃 Apuntar abandono</button>`;
+  return `<div class="card"><div class="card-title"><h2>🏃 Abandonos${lista.length ? ` <span class="muted" style="font-size:14px;font-weight:500">(${lista.length})</span>` : ''}</h2>${boton}</div>
+    ${lista.length ? lista.map(a => `<div class="ab-fila ${a.vuelta ? '' : 'abierto'}">
+      <div><strong>${a.vuelta ? '' : '🏃 '}${esc(cuandoAb(a))}</strong> · ${a.vuelta ? `volvió el ${esc(fmtNum(a.vuelta))}${a.horaVuelta ? ' a las ' + esc(a.horaVuelta) : ''} <span class="muted">(${tiempoFuera(a, a.vuelta, a.horaVuelta)} fuera)</span>` : `<span style="color:var(--coral)">sigue fuera (${tiempoFuera(a)})</span>`}
+        ${a.nota ? `<div class="muted tiny">${esc(a.nota)}</div>` : ''}${a.notaVuelta ? `<div class="muted tiny">Vuelta: ${esc(a.notaVuelta)}</div>` : ''}
+        ${a.policia || a.coordinacion ? `<div class="tiny">${a.policia ? '<span class="chip">👮 Policía avisada</span> ' : ''}${a.coordinacion ? '<span class="chip">Coordinación avisada</span>' : ''}</div>` : ''}</div>
+      <div class="ab-acc"><button class="btn small" data-action="abEditar" data-id="${n.id}" data-ab="${a.id}" title="Editar">✎</button><button class="btn small" data-action="abBorrar" data-id="${n.id}" data-ab="${a.id}" title="Borrar">🗑</button></div>
+    </div>`).join('') : '<div class="empty">Ningún abandono apuntado.</div>'}
+  </div>`;
+}
+// Tarjeta en Inicio: quién está fuera ahora
+function tarjetaFuera() {
+  const fuera = ninosFuera(); if (!fuera.length) return '';
+  return `<div class="card ab-inicio"><div class="card-title"><h2>🏃 Fuera del centro (${fuera.length})</h2></div>
+    ${fuera.map(n => { const a = abandonoAbierto(n); return `<div class="rem">${avatar(n, 'sm')}<div class="what" data-action="abrirNino" data-id="${n.id}" style="cursor:pointer">${esc(nombreNino(n))}${n.ubicacion ? ` <span class="muted">· ${esc(n.ubicacion)}</span>` : ''}
+      <div class="who">Desde ${esc(cuandoAb(a))} · ${tiempoFuera(a)}${a.policia ? ' · 👮 avisada' : ' · <span style="color:var(--coral)">Policía sin avisar</span>'}</div></div>
+      <button class="btn small primary" data-action="abVuelto" data-id="${n.id}">✓ Ha vuelto</button></div>`; }).join('')}
+  </div>`;
+}
+function htmlAbandonosInforme(n, op) {
+  const l = abandonosDe(n).filter(a => a.fecha <= op.hasta && (!a.vuelta || a.vuelta >= op.desde));
+  if (!l.length) return '';
+  return `<h2>Abandonos</h2><table>${l.slice().reverse().map(a => `<tr><th>${esc(cuandoAb(a))}</th><td>${esc(textoAbandono(a))}${a.nota ? `<br>${esc(a.nota)}` : ''}${a.notaVuelta ? `<br>Vuelta: ${esc(a.notaVuelta)}` : ''}</td></tr>`).join('')}</table>`;
+}
+
 // ======================= Pegar ficha de ingreso desde Teams =======================
 // «Traslado procedente de Giralda traído por CNP» → «Giralda». Admite faltas («procendente») y corta
 // lo que va detrás del centro (traído por…, acompañado de…, el día…, a las…).
@@ -1942,7 +2043,8 @@ function abrirPegarTeams() {
       const cuando = `${fmtNum(a.fecha)}${a.hora ? ' a las ' + a.hora : ''}`;
       if (!n) return `<p class="muted tiny" style="margin:6px 0">${esc(a.nombre)} (${esc(cuando)}) — no está en tu cuaderno.</p>`;
       if (n.baja) return `<p class="muted tiny" style="margin:6px 0">${esc(n.nombre)} — ya tiene registrada la salida.</p>`;
-      return `<label class="check"><input type="checkbox" data-ab="${i}" checked> Registrar la salida de <strong>${esc(n.nombre)}</strong>: abandono el ${esc(cuando)}</label>`;
+      if (abandonoAbierto(n)) return `<p class="muted tiny" style="margin:6px 0">${esc(n.nombre)} — ya tiene apuntado un abandono sin vuelta (desde ${esc(cuandoAb(abandonoAbierto(n)))}).</p>`;
+      return `<label class="check"><input type="checkbox" data-ab="${i}" checked> Apuntar el abandono de <strong>${esc(n.nombre)}</strong> el ${esc(cuando)}</label>`;
     }).join('') : '';
     v.innerHTML = fichas + ab;
     const nuevas = res.fichas.filter(n => !existe(n)).length;
@@ -1970,14 +2072,13 @@ function abrirPegarTeams() {
       if (foto && nuevas.length === 1) { nuevas[0].foto = foto; nuevas[0].fechaFoto = hoyISO(); }
       for (const n of nuevas) { n.fechaLlegada ||= hoyISO(); D.ninos.push(n); }
       for (const a of salidas) {
-        const n = buscarPorNombre(a.nombre); if (!n || n.baja) continue;
-        n.baja = true; n.fechaBaja = a.fecha || hoyISO(); n.motivoBaja = `Abandono${a.hora ? ' (' + a.hora + ')' : ''}`;
-        n.observaciones = ((n.observaciones || '') + `\n\nSalida (${fmtFecha(n.fechaBaja)}): ${n.motivoBaja}`).trim();
+        const n = buscarPorNombre(a.nombre); if (!n || n.baja || abandonoAbierto(n)) continue;
+        (n.abandonos ||= []).push({ id: uid(), fecha: a.fecha || hoyISO(), hora: a.hora || '', nota: 'Apuntado desde el parte de Teams' });
       }
       guardar();
       const partes = [];
       if (nuevas.length) partes.push(nuevas.length === 1 ? '1 ficha creada' : `${nuevas.length} fichas creadas`);
-      if (salidas.length) partes.push(salidas.length === 1 ? '1 salida registrada' : `${salidas.length} salidas registradas`);
+      if (salidas.length) partes.push(salidas.length === 1 ? '1 abandono apuntado' : `${salidas.length} abandonos apuntados`);
       toast(partes.join(' · '));
       if (nuevas.length === 1 && !salidas.length) irANino(nuevas[0].id, 'ficha'); else { S.view = 'ninos'; render(); }
     },
@@ -2143,6 +2244,13 @@ function vAyuda() {
       <li><strong>«Tabla del día»</strong> muestra todo el día junto, con los totales.</li>
       <li>Con las flechas ◀ ▶ puedes ver o corregir días anteriores.</li>
       <li>En la ficha de cada niño sale su recuento de los últimos 7 días. Se guarda 120 días.</li></ul>`)}
+  ${s('🏃 Abandonos', `<ol>
+      <li>En la ficha del niño, tarjeta <strong>«🏃 Abandonos»</strong> → <strong>«Apuntar abandono»</strong>: fecha, hora, qué pasó y si se ha avisado a la Policía y a coordinación.</li>
+      <li>Mientras no vuelva, sale como <strong>«🏃 Fuera»</strong> en su ficha, en la lista de Niños, en el Recuento y en <strong>Inicio → «Fuera del centro»</strong>, con el tiempo que lleva fuera.</li>
+      <li>Cuando vuelva, pulsa <strong>«✓ Ha vuelto»</strong> (en Inicio o en su ficha): hora y cómo volvió (solo, traído por la Policía…).</li></ol>
+      <ul><li>Queda el historial de todos sus abandonos, con cuánto tiempo estuvo fuera. Sale en el informe PDF si marcas «Abandonos».</li>
+      <li>Si pegas el parte de Teams con la lista de abandonos, se apuntan solos.</li>
+      <li>Si ya no va a volver, usa «Registrar salida del centro».</li></ul>`)}
   ${s('💊 Tratamientos y medicación', `<ol>
       <li>En la ficha del niño (pestaña <strong>Ficha</strong>), en <strong>«💊 Tratamientos»</strong>, pulsa <strong>«+ Tratamiento»</strong>.</li>
       <li>Escribe el medicamento, la dosis y las <strong>horas de las tomas</strong> (los botones ☕ 🍲 🍽️ ponen la hora de las comidas). Si solo se da cuando hace falta (fiebre, dolor…), marca <strong>«Si precisa»</strong>.</li>
@@ -2706,6 +2814,7 @@ function abrirInforme(n) {
       </div>
       <div class="section-label">Incluir</div>
       <label class="check"><input type="checkbox" name="datos" checked> Datos de ingreso y de salud</label>
+      <label class="check"><input type="checkbox" name="aband" ${(n.abandonos || []).length ? 'checked' : ''}> Abandonos</label>
       <label class="check"><input type="checkbox" name="trat" ${tratamientosDe(n.id).length ? 'checked' : ''}> Tratamientos y tomas de medicación</label>
       <label class="check"><input type="checkbox" name="objetivos" checked> Objetivos y progreso</label>
       <label class="check"><input type="checkbox" name="animo" checked> Gráfico del estado de ánimo</label>
@@ -2714,7 +2823,7 @@ function abrirInforme(n) {
       <div class="field" style="margin-top:12px"><label>Valoración / conclusiones (opcional, aparece al final)</label><textarea name="valoracion"></textarea></div>`,
     alAceptar: async dlg => {
       const f = dlg.querySelector('form').elements;
-      const op = { desde: f.desde.value, hasta: f.hasta.value, datos: f.datos.checked, trat: f.trat.checked, objetivos: f.objetivos.checked, animo: f.animo.checked, notas: f.notas.checked, contactos: f.contactos.checked, valoracion: f.valoracion.value.trim() };
+      const op = { desde: f.desde.value, hasta: f.hasta.value, datos: f.datos.checked, trat: f.trat.checked, aband: f.aband.checked, objetivos: f.objetivos.checked, animo: f.animo.checked, notas: f.notas.checked, contactos: f.contactos.checked, valoracion: f.valoracion.value.trim() };
       if (op.desde > op.hasta) { toast('La fecha «desde» es posterior a «hasta»'); return false; }
       const nombre = `Informe ${nombreNino(n)} ${op.desde} a ${op.hasta}.pdf`.replace(/[\\/:*?"<>|]/g, '');
       const r = await window.api.pdf(htmlInforme(n, op), nombre);
@@ -2773,6 +2882,7 @@ function htmlInforme(n, op) {
     </table></div></div>` : ''}
 
   ${op.trat ? htmlTratInforme(n, op) : ''}
+  ${op.aband ? htmlAbandonosInforme(n, op) : ''}
 
   ${op.contactos && n.contactos.length ? `<h2>Contactos</h2><table>${n.contactos.map(c => `<tr><th>${esc(c.rol)}</th><td>${esc(c.nombre)} · ${esc(c.telefono)}</td></tr>`).join('')}</table>` : ''}
 
@@ -3041,6 +3151,12 @@ const ACCIONES = {
       },
     });
   },
+  abNuevo: d => abrirFormAbandono(nino(d.id)),
+  abVuelto: d => haVuelto(nino(d.id)),
+  abEditar: d => { const n = nino(d.id); abrirFormAbandono(n, n.abandonos.find(x => x.id === d.ab)); },
+  abBorrar: d => confirmar('Borrar abandono', 'Se quita este abandono del historial del niño.', 'Borrar', () => {
+    const n = nino(d.id); n.abandonos = n.abandonos.filter(x => x.id !== d.ab); guardar(); render();
+  }),
   reactivarNino: d => { const n = nino(d.id); n.baja = false; delete n.fechaBaja; guardar(); render(); },
   borrarNino: d => {
     const n = nino(d.id), c = D.notas.filter(x => x.ninoId === n.id).length;

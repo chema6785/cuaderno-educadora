@@ -605,3 +605,11 @@ img.avatar, .med-foto, .rec-foto img, .cara img { object-position: 50% 22%; }
 .nino-pasar .btn[disabled] { opacity: .4; cursor: default; }
 .nino-nav .nino-pegar { margin-left: auto; }
 @media (max-width: 600px) { .nino-nav .nino-pegar span { display: none; } .nino-nav .nino-pegar::after { content: 'Teams'; } }
+
+/* Abandonos */
+.ab-fila { display: flex; gap: 10px; justify-content: space-between; align-items: flex-start; padding: 9px 0; border-top: 1px solid var(--line); }
+.ab-fila:first-of-type { border-top: 0; }
+.ab-fila.abierto { background: #fdf0ec; margin: 0 -10px; padding: 9px 10px; border-radius: 8px; }
+.ab-fila .tiny { margin-top: 3px; }
+.ab-acc { display: flex; gap: 4px; flex: none; }
+.ab-inicio { border-left: 4px solid var(--coral); }
