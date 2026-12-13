@@ -1,6 +1,6 @@
 // Guarda los archivos de la app en el móvil para que funcione sin internet.
 // Los DATOS no pasan por aquí: están cifrados en IndexedDB y nunca salen del dispositivo.
-const VERSION = 'cuaderno-1.39.1-1797183003989';
+const VERSION = 'cuaderno-1.40.0-1797190095523';
 // Los pictogramas (ARASAAC) también se guardan, para usarlos sin internet
 importScripts('pictos.js');
 const ARCHIVOS = ['./', 'index.html', 'styles.css', 'app.js', 'pictos.js', 'storage-web.js', 'nativo.js', 'manifest.webmanifest',
@@ -32,7 +32,7 @@ self.addEventListener('fetch', e => {
   const req = e.request;
   if (req.method !== 'GET' || new URL(req.url).origin !== location.origin) return;
   e.respondWith(
-    fetch(req)
+    fetch(req, /\/pictos\//.test(req.url) ? undefined : { cache: 'no-cache' })
       .then(res => {
         if (res.ok) { const copia = res.clone(); caches.open(VERSION).then(c => c.put(req, copia)); }
         return res;
