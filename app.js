@@ -1712,6 +1712,13 @@ function ensenarPictos(items, titulo = '') {
 }
 
 // ======================= Pegar ficha de ingreso desde Teams =======================
+// «Traslado procedente de Giralda traído por CNP» → «Giralda». Admite faltas («procendente») y corta
+// lo que va detrás del centro (traído por…, acompañado de…, el día…, a las…).
+function procedenciaDe(t) {
+  const m = /\bproc[a-zñ]{0,5}d[a-zñ]{0,3}nte\s+(?:de\s+|del\s+|desde\s+)?([^\n\r]+)/i.exec(t || '');
+  if (!m) return '';
+  return m[1].split(/\s+(?:tra[ií]d[oa]s?|trasladad[oa]s?|llevad[oa]s?|acompa[ñn]ad[oa]s?|por|con|el d[ií]a|a las|sobre las|hoy|ayer)\b|[,(.;:–—]|\s-\s/i)[0].trim();
+}
 // Entiende textos tipo: «nombre: adam atlantida, fecha nacimiento: 05/09/2012, lugar de nacimiento: fes,
 // fecha de entrada: 01/12/2026, documentación: pasaporte, reseñado: si, ubicación: 54a». Varios niños = varios «nombre:».
 const sinTildes = s => (s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
@@ -1790,11 +1797,13 @@ function leerTeams(texto) {
     const valor = texto.slice(mk.desde, fin).split(/\r?\n/)[0].replace(/[\s,;·|]+$/, '').trim();
     if (mk.k === 'nombre' || !actual) {
       const antes = texto.slice(finAnterior, mk.inicio);
-      actual = { _fechaMsg: fechaMensaje(antes), _procede: (/procedente de\s+([^\n\r]+)/i.exec(antes)?.[1] || '').replace(/[\s.,]+$/, '').trim() };
+      actual = { _fechaMsg: fechaMensaje(antes), _procede: procedenciaDe(antes) };
       crudas.push(actual);
     }
     if (valor && !(mk.k in actual)) actual[mk.k] = valor;
-    finAnterior = fin;
+    // Lo que haya después de la línea del valor (p. ej. «Nuevo ingreso procedente de…» del siguiente mensaje) cuenta para el siguiente
+    const salto = texto.slice(mk.desde, fin).search(/\r?\n/);
+    finAnterior = salto < 0 ? fin : mk.desde + salto;
   });
   const fichas = crudas.filter(f => f.nombre || f.fechaNacimiento || f.ubicacion).map(f => {
     const n = { id: uid(), contactos: [], documentos: [], objetivos: [] };
