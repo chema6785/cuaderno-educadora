@@ -2,7 +2,7 @@
 /* Cuaderno Educadora — interfaz. Todo el estado vive en `D` y se guarda cifrado vía window.api. */
 
 // ======================= Constantes =======================
-const VERSION_APP = '1.36.2'; // igual que package.json (preparar-web.js lo comprueba)
+const VERSION_APP = '1.37.0'; // igual que package.json (preparar-web.js lo comprueba)
 const ETIQUETAS = ['Conducta', 'Escuela', 'Salud', 'Emocional', 'Familia', 'Idioma', 'Convivencia', 'Logro', 'Ocio', 'Documentación'];
 const ANIMOS = {
   1: { face: '😢', txt: 'Muy mal' },
@@ -384,6 +384,7 @@ $('#login-form').addEventListener('submit', async e => {
 });
 
 function entrarEnApp() {
+  if (window.nativo) setTimeout(async () => { const v = await window.nativo.versionNueva(VERSION_APP); if (v) modal({ titulo: '⬇️ Hay una versión nueva', ok: 'Descargar', cuerpo: `<p style="margin-top:0">Está disponible la versión <strong>${esc(v)}</strong> de la app (tienes la ${esc(VERSION_APP)}).</p><p class="muted">Se descarga el archivo; ábrelo y pulsa «Actualizar». Tus datos se conservan.</p>`, alAceptar: () => { window.nativo.descargarApk(); } }); }, 4000);
   $('#login').classList.add('hidden');
   $('#app').classList.remove('hidden');
   S.view = 'inicio';
@@ -1095,7 +1096,16 @@ function espejoAvisos() {
       for (const t of D.tratamientos || []) if (!t.precisa && tratActivo(t, f) && !nino(t.ninoId)?.baja) (t.horas || []).forEach(h => hs.add(h));
       for (const h of hs) med.push({ f, h });
     }
-    localStorage.setItem('cuaderno-avisos', JSON.stringify({ cfg: cfgAvisos(), horario: horario(), citas, med }));
+    const esp = { cfg: cfgAvisos(), horario: horario(), citas, med };
+    localStorage.setItem('cuaderno-avisos', JSON.stringify(esp));
+    // APK: alarmas de Android para los próximos 4 días (se reprograman cada vez que se abre o se guarda)
+    if (window.nativo) {
+      const lista = [], ahora = Date.now(), antes = Number(esp.cfg.antes) || 0;
+      for (let i = 0; i < 4; i++) { const f = addDays(hoy, i);
+        for (const ev of eventosAviso(f, esp)) { const cuando = new Date(`${f}T${ev.hora}:00`).getTime() - antes * 60000;
+          if (cuando > ahora + 30000) lista.push({ cuando, k: ev.k, ...textoAviso(ev, antes) }); } }
+      window.nativo.programarAvisos(lista.sort((a, b) => a.cuando - b.cuando));
+    }
   } catch (_) {}
 }
 function leerEspejo() { try { return JSON.parse(localStorage.getItem('cuaderno-avisos') || 'null'); } catch (_) { return null; } }
@@ -1123,6 +1133,7 @@ function eventosAviso(fecha, e = leerEspejo()) {
   return out;
 }
 function comprobarAvisos() {
+  if (window.nativo) return;
   const e = leerEspejo(); if (!e?.cfg?.on) return;
   const hoy = hoyISO(), min = ahoraMin(), antes = Number(e.cfg.antes) || 0;
   let hechos; try { hechos = JSON.parse(localStorage.getItem('cuaderno-avisos-hechos') || '{}'); } catch (_) { hechos = {}; }
@@ -1146,9 +1157,13 @@ function pitido() {
     setTimeout(() => ac.close(), 1200);
   } catch (_) {}
 }
-async function lanzarAviso(ev, antes) {
+function textoAviso(ev, antes) {
   const titulo = ev.k === 'parte' ? `📋 Toca mandar el parte de las ${ev.hora}` : ev.k === 'agenda' ? '📅 Cita de la agenda' : ev.k === 'med' ? '💊 Toca dar medicación' : `⏰ ${ev.titulo}`;
   const cuerpo = `${antes ? `Dentro de ${antes} min` : 'Ahora'} · ${ev.hora}${ev.k === 'parte' ? ' · Toca para abrirlo' : ev.k === 'med' ? ' · Toca para ver las tomas' : ev.k && ev.k !== 'agenda' ? ' · Toca para abrir el recuento' : ''}`;
+  return { titulo, cuerpo };
+}
+async function lanzarAviso(ev, antes) {
+  const { titulo, cuerpo } = textoAviso(ev, antes);
   let notificado = false;
   if ('Notification' in window && Notification.permission === 'granted') {
     try {
@@ -1221,8 +1236,8 @@ function tarjetaAvisos() {
         <select id="av-antes">${[[0, 'a la hora justa'], [5, '5 minutos antes'], [10, '10 minutos antes'], [15, '15 minutos antes']].map(([v, t]) => `<option value="${v}" ${Number(c.antes) === v ? 'selected' : ''}>${t}</option>`).join('')}</select></div>
     </div>
     ${c.on ? `<p class="muted tiny" style="margin:4px 0 10px">Hoy avisará de ${hoy.length} eventos del horario. Al tocar el aviso se abre el recuento de lo que toca. Las citas y la medicación avisan sin mostrar títulos, nombres ni medicamentos (por privacidad en la pantalla de bloqueo).</p>
-    <div class="row"><button class="btn" data-action="avisoPrueba">🔔 Probar un aviso</button><button class="btn" data-action="avisosCalendario">📅 Añadir el horario al calendario</button></div>
-    <p class="muted tiny" style="margin:10px 0 0">⚠ ${window.api.esWeb ? 'En el móvil, la app solo puede avisar si está abierta o la has usado hace poco: Android la duerme al rato. Para que suene <strong>siempre</strong>, usa «Añadir el horario al calendario»: las alarmas las da el calendario del móvil.' : 'El programa avisa mientras está abierto (aunque esté minimizado o bloqueado). Si lo cierras, no avisa: para eso usa «Añadir el horario al calendario».'}</p>` : ''}
+    <div class="row"><button class="btn" data-action="avisoPrueba">🔔 Probar un aviso</button>${window.nativo ? '' : '<button class="btn" data-action="avisosCalendario">📅 Añadir el horario al calendario</button>'}</div>
+    <p class="muted tiny" style="margin:10px 0 0">${window.nativo ? '✅ En la app de Android los avisos son alarmas del móvil: suenan aunque la app esté cerrada o el móvil bloqueado. Si no suenan, mira en Ajustes del móvil → Apps → Cuaderno Educadora → Notificaciones y Batería («Sin restricciones»).' : '⚠ ' + (window.api.esWeb ? 'En el móvil, la app solo puede avisar si está abierta o la has usado hace poco: Android la duerme al rato. Para que suene <strong>siempre</strong>, usa «Añadir el horario al calendario»: las alarmas las da el calendario del móvil.' : 'El programa avisa mientras está abierto (aunque esté minimizado o bloqueado). Si lo cierras, no avisa: para eso usa «Añadir el horario al calendario».')}</p>` : ''}
   </div>`;
 }
 
@@ -2844,7 +2859,8 @@ document.addEventListener('change', e => {
   if (e.target.classList.contains('av-in')) {
     D.ajustes.avisos = { ...cfgAvisos(), [e.target.dataset.k]: e.target.checked };
     guardar(); render();
-    if (e.target.dataset.k === 'on' && e.target.checked && 'Notification' in window && Notification.permission === 'default') Notification.requestPermission().then(() => render());
+    if (e.target.dataset.k === 'on' && e.target.checked && window.nativo) window.nativo.pedirPermiso().then(() => espejoAvisos());
+    else if (e.target.dataset.k === 'on' && e.target.checked && 'Notification' in window && Notification.permission === 'default') Notification.requestPermission().then(() => render());
   }
   if (id === 'av-antes') { D.ajustes.avisos = { ...cfgAvisos(), antes: Number(e.target.value) }; guardar(); }
   if (id === 'aj-horario') { const v = e.target.value.trim(); if (v === HORARIO_DEF) delete D.ajustes.horario; else D.ajustes.horario = v; guardar(); toast('Horario guardado'); }
@@ -3448,7 +3464,7 @@ const ACCIONES = {
   },
   tomaPrecisaBorrar: d => confirmar('Borrar toma', '¿Borrar esta toma apuntada?', 'Borrar', () => { D.tomas = D.tomas.filter(x => x.id !== d.id); guardar(); renderQuieto(); }),
   avisosPermiso: async () => { if ('Notification' in window) await Notification.requestPermission(); render(); },
-  avisoPrueba: () => { lanzarAviso({ id: 'prueba-' + Date.now(), hora: new Date().toTimeString().slice(0, 5), titulo: 'Aviso de prueba', k: '' }, 0); },
+  avisoPrueba: async () => { if (window.nativo) { toast(await window.nativo.probar() ? 'Sonará un aviso dentro de 5 segundos (puedes cerrar la app)' : 'Android no deja mandar avisos: actívalos en Ajustes del móvil → Apps → Cuaderno Educadora → Notificaciones'); return; } lanzarAviso({ id: 'prueba-' + Date.now(), hora: new Date().toTimeString().slice(0, 5), titulo: 'Aviso de prueba', k: '' }, 0); },
   avisosCalendario: () => {
     const ics = crearICS();
     if ((ics.match(/BEGIN:VEVENT/g) || []).length === 0) return toast('No hay eventos marcados para el calendario');
@@ -3649,7 +3665,7 @@ const ACCIONES = {
       if (S.view === 'ajustes') pintarHuella();
     },
   }),
-  exportar: async () => { await guardarYa(); const r = await window.api.exportBackup(); if (r) toast(window.api.esWeb ? 'Copia guardada en Descargas' : 'Copia guardada'); },
+  exportar: async () => { await guardarYa(); const r = await window.api.exportBackup(); if (r) toast(r === 'apk' ? 'Elige dónde guardar la copia (Drive, Archivos…)' : window.api.esWeb ? 'Copia guardada en Descargas' : 'Copia guardada'); },
   pasarCompanera: () => abrirPasarCompanera(),
   parteTeams: () => abrirParteTeams(),
   irA: d => document.querySelector(d.sel)?.scrollIntoView({ behavior: 'smooth', block: 'start' }),

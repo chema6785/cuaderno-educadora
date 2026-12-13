@@ -1,0 +1,9 @@
+{
+  "appId": "es.cuadernoeducadora.app",
+  "appName": "Cuaderno Educadora",
+  "webDir": "www",
+  "backgroundColor": "#f6f3ee",
+  "plugins": {
+    "LocalNotifications": { "iconColor": "#154c4a" }
+  }
+}

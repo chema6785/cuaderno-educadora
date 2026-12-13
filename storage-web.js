@@ -138,13 +138,13 @@
       const cfg = self.GOOGLE_CFG || {};
       const estado = Array.from(crypto.getRandomValues(new Uint8Array(12)), b => b.toString(16).padStart(2, '0')).join('');
       localStorage.removeItem('gd-token'); localStorage.removeItem('gd-error');
-      localStorage.setItem('gd-estado', estado);
+      localStorage.setItem('gd-estado', (window.nativo ? 'apk' : '') + estado);
       const url = 'https://accounts.google.com/o/oauth2/v2/auth?' + new URLSearchParams({
-        client_id: cfg.webClientId, redirect_uri: new URL('oauth.html', location.href).href.split('?')[0],
-        response_type: 'token', scope: 'https://www.googleapis.com/auth/drive.file', state: estado, include_granted_scopes: 'true',
+        client_id: cfg.webClientId, redirect_uri: window.nativo ? window.nativo.redirectOAuth : new URL('oauth.html', location.href).href.split('?')[0],
+        response_type: 'token', scope: 'https://www.googleapis.com/auth/drive.file', state: (window.nativo ? 'apk' : '') + estado, include_granted_scopes: 'true',
       });
-      const w = window.open(url, 'cuaderno-google', 'width=500,height=680');
-      if (!w) return rej(new Error('popup'));
+      if (window.nativo) window.nativo.abrirOAuth(url);
+      else { const w = window.open(url, 'cuaderno-google', 'width=500,height=680'); if (!w) return rej(new Error('popup')); }
       let iv, to;
       const fin = (ok, v) => { clearInterval(iv); clearTimeout(to); window.removeEventListener('storage', onS); ok ? res(v) : rej(v); };
       const mirar = () => {
@@ -238,6 +238,7 @@
   }
 
   function descargar(texto, nombre) {
+    if (window.nativo) return window.nativo.guardarArchivo(texto, nombre);
     const url = URL.createObjectURL(new Blob([texto], { type: 'application/octet-stream' }));
     const a = document.createElement('a'); a.href = url; a.download = nombre;
     document.body.appendChild(a); a.click(); a.remove();
@@ -297,15 +298,15 @@
       } catch (e) { return { ok: false, antiguo: e.message === 'formato-antiguo' }; }
     },
     exportBackup: async () => {
-      descargar(await get('datos'), `copia-cuaderno-${hoy()}.enc`);
-      return 'Descargas';
+      await descargar(await get('datos'), `copia-cuaderno-${hoy()}.enc`);
+      return window.nativo ? 'apk' : 'Descargas';
     },
     exportPaquete: async (obj, pw) => {
       if (!key) throw new Error('Cuaderno bloqueado');
       if (!pw || pw.length < 6) return false;
       const s = crypto.getRandomValues(new Uint8Array(16));
       descargar(await cifrar(obj, await derivar(pw, s, ITER), s), `ninos-para-companera-${hoy()}.enc`);
-      return 'Descargas';
+      return window.nativo ? 'apk' : 'Descargas';
     },
     pickBackup: () => new Promise(res => {
       const i = document.createElement('input');
@@ -323,7 +324,9 @@
       } catch (e) { return { ok: false, antiguo: e.message === 'formato-antiguo' }; }
     },
     // Abre el informe en una pestaña y lanza Imprimir → «Guardar como PDF»
-    pdf: (html, nombre) => {
+    pdf: async (html, nombre) => {
+      // En la APK: se comparte como página; al abrirla en Chrome → Compartir → Imprimir → Guardar como PDF
+      if (window.nativo) { await window.nativo.guardarArchivo(html, nombre.replace(/\.pdf$/i, '.html')); return true; }
       const w = window.open('', '_blank');
       if (!w) return false;
       w.document.open(); w.document.write(html); w.document.close();
@@ -334,7 +337,7 @@
     dataFolder: null,
   };
 
-  if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
+  if ('serviceWorker' in navigator && location.protocol.startsWith('http') && !window.Capacitor?.isNativePlatform?.()) {
     window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
   }
 })();
