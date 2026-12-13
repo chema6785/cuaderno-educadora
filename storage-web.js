@@ -187,12 +187,13 @@
       const t = await tokenDrive();
       const contenido = await get('datos');
       const f = await buscarEnDrive(t);
-      if (f) await gd(t, `/upload/drive/v3/files/${f.id}?uploadType=media`, { method: 'PATCH', headers: { 'Content-Type': 'application/octet-stream' }, body: contenido });
+      let resp;
+      if (f) resp = await gd(t, `/upload/drive/v3/files/${f.id}?uploadType=media&fields=id,modifiedTime`, { method: 'PATCH', headers: { 'Content-Type': 'application/octet-stream' }, body: contenido });
       else {
         const m = cuerpoMultiparte({ name: NOMBRE_DRIVE, mimeType: 'application/octet-stream', description: 'Copia cifrada del Cuaderno Educadora. Solo se abre con tu contraseña.' }, contenido);
-        await gd(t, '/upload/drive/v3/files?uploadType=multipart', { method: 'POST', headers: { 'Content-Type': m.tipo }, body: m.cuerpo });
+        resp = await gd(t, '/upload/drive/v3/files?uploadType=multipart&fields=id,modifiedTime', { method: 'POST', headers: { 'Content-Type': m.tipo }, body: m.cuerpo });
       }
-      return { ok: true };
+      return { ok: true, fecha: (await resp.json()).modifiedTime };
     },
     bajar: async () => {
       const t = await tokenDrive();
@@ -201,10 +202,31 @@
       const r = await gd(t, `/drive/v3/files/${f.id}?alt=media`);
       return { ok: true, archivo: new Blob([await r.text()]), fecha: f.modifiedTime };
     },
+    // ¿Hay permiso de Google ahora mismo? (en el móvil dura 1 hora; luego hay que tocar para renovarlo)
+    conectado: async () => !!tokenGuardado(),
+    conectar: async () => { await tokenDrive(); return { ok: true }; },
+    // Sincronización automática: sin abrir ventanas. Baja la copia de la nube solo si ha cambiado
+    // y la abre con la contraseña de la sesión.
+    sincronizar: async conocida => {
+      const t = await tokenDrive();
+      const f = await buscarEnDrive(t);
+      if (!f) return { ok: true, remoto: null };
+      if (f.modifiedTime === conocida) return { ok: true, igual: true, fecha: f.modifiedTime };
+      const texto = await (await gd(t, `/drive/v3/files/${f.id}?alt=media`)).text();
+      try { return { ok: true, remoto: (await descifrar(texto, pwSesion)).data, fecha: f.modifiedTime }; }
+      catch (_) { return { ok: false, otraClave: true }; }
+    },
+    // Aparato nuevo: baja el cuaderno de la nube (cifrado) para abrirlo con la contraseña
+    bajarTexto: async () => {
+      const t = await tokenDrive();
+      const f = await buscarEnDrive(t);
+      if (!f) return { ok: false, vacio: true };
+      return { ok: true, texto: await (await gd(t, `/drive/v3/files/${f.id}?alt=media`)).text(), fecha: f.modifiedTime };
+    },
     desconectar: async () => { localStorage.removeItem('gd-token'); return true; },
   };
 
-  let key = null, salt = null;
+  let key = null, salt = null, pwSesion = null;
   const hoy = () => new Date().toISOString().slice(0, 10);
 
   async function copiaDiaria() {
@@ -231,7 +253,7 @@
       if (await get('datos')) throw new Error('Ya existe un cuaderno');
       if (!pw || pw.length < 6) throw new Error('La contraseña debe tener al menos 6 caracteres');
       salt = crypto.getRandomValues(new Uint8Array(16));
-      key = await derivar(pw, salt, ITER);
+      key = await derivar(pw, salt, ITER); pwSesion = pw;
       const data = { version: 1, ninos: [], notas: [], recordatorios: [], ajustes: { educadora: '', centro: '', bloqueoMin: 3 } };
       await set('datos', await cifrar(data, key, salt));
       try { await navigator.storage?.persist?.(); } catch (_) {}
@@ -242,6 +264,7 @@
         const r = await descifrar(await get('datos'), pw);
         if (r.iter !== ITER) { salt = crypto.getRandomValues(new Uint8Array(16)); key = await derivar(pw, salt, ITER); await set('datos', await cifrar(r.data, key, salt)); }
         else { key = r.key; salt = r.salt; }
+        pwSesion = pw;
         try { await copiaDiaria(); } catch (_) {}
         try { await navigator.storage?.persist?.(); } catch (_) {}
         return { ok: true, data: r.data };
@@ -252,16 +275,26 @@
       await set('datos', await cifrar(d, key, salt));
       return true;
     },
-    lock: async () => { key = null; salt = null; return true; },
+    lock: async () => { key = null; salt = null; pwSesion = null; return true; },
     changePassword: async (viejo, nuevo, d) => {
       try { await descifrar(await get('datos'), viejo); } catch (_) { return { ok: false, error: 'La contraseña actual no es correcta' }; }
       if (!nuevo || nuevo.length < 6) return { ok: false, error: 'La nueva contraseña debe tener al menos 6 caracteres' };
       salt = crypto.getRandomValues(new Uint8Array(16));
-      key = await derivar(nuevo, salt, ITER);
+      key = await derivar(nuevo, salt, ITER); pwSesion = nuevo;
       await set('datos', await cifrar(d, key, salt));
       const teniaHuella = !!(await get('huella'));
       if (teniaHuella) await del('huella'); // guardaba la contraseña antigua: hay que volver a activarla
       return { ok: true, huellaDesactivada: teniaHuella };
+    },
+    recuperar: async (texto, pw) => {
+      if (await get('datos')) throw new Error('Ya existe un cuaderno');
+      try {
+        const r = await descifrar(texto, pw);
+        salt = crypto.getRandomValues(new Uint8Array(16)); key = await derivar(pw, salt, ITER); pwSesion = pw;
+        await set('datos', await cifrar(r.data, key, salt));
+        try { await navigator.storage?.persist?.(); } catch (_) {}
+        return { ok: true, data: r.data };
+      } catch (e) { return { ok: false, antiguo: e.message === 'formato-antiguo' }; }
     },
     exportBackup: async () => {
       descargar(await get('datos'), `copia-cuaderno-${hoy()}.enc`);

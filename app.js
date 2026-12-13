@@ -161,6 +161,8 @@ function combinar(A, B) {
       return !muerto;
     });
   }
+  // Las correcciones de darija de los pictogramas se juntan (manda lo de este aparato)
+  if (A.ajustes || B.ajustes) out.ajustes = { ...(A.ajustes || {}), picDarija: { ...(B.ajustes?.picDarija || {}), ...(A.ajustes?.picDarija || {}) } };
   return { data: out, st };
 }
 
@@ -169,6 +171,7 @@ let saveTimer = null;
 function guardar() {
   sellar();
   espejoAvisos();
+  NUBE.sucio = true; NUBE.gen++; programarNube(30);
   $('#save-status').textContent = 'Guardando…';
   clearTimeout(saveTimer);
   saveTimer = setTimeout(async () => {
@@ -178,10 +181,120 @@ function guardar() {
 }
 async function guardarYa() { clearTimeout(saveTimer); if (D) await window.api.save(D); }
 
+// ======================= Nube: guardado automático en Google Drive =======================
+// Se sube SIEMPRE el archivo cifrado con la contraseña: Google no puede leerlo.
+// Al entrar se trae lo que haya en la nube y se combina (sin perder nada); cada cambio se sube solo.
+// En el móvil el permiso de Google dura 1 hora: después hay que tocar «☁️ Toca para conectar».
+const NUBE = { estado: '', fecha: null, sucio: false, gen: 0, timer: null, enCurso: null };
+const nubeActiva = () => !!(window.api.drive?.configurado && D?.ajustes?.nube);
+const horaCorta = iso => new Date(iso).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' });
+function pintarNube(estado) {
+  if (estado !== undefined) NUBE.estado = estado;
+  const el = $('#nube-status'), pill = $('#nube-pill');
+  if (!el || !pill) return;
+  const e = nubeActiva() ? NUBE.estado : '';
+  const fecha = localStorage.getItem('nube-fecha');
+  const txt = {
+    ok: `☁️ En la nube${fecha ? ' · ' + horaCorta(fecha) : ''}`, subiendo: '☁️ Sincronizando…', pendiente: '☁️ Cambios por subir',
+    reconectar: '☁️ Toca para conectar con Google', otraClave: '☁️ La nube tiene otra contraseña', error: '☁️ Sin conexión: se subirá luego',
+  }[e] || '';
+  el.textContent = txt; el.classList.toggle('hidden', !txt);
+  const aviso = ['reconectar', 'otraClave'].includes(e);
+  pill.textContent = e === 'reconectar' ? '☁️ Toca para guardar en la nube' : e === 'otraClave' ? '☁️ La nube tiene otra contraseña: toca' : '';
+  pill.classList.toggle('hidden', !aviso || !D);
+}
+function programarNube(seg = 30) {
+  if (!nubeActiva()) return;
+  clearTimeout(NUBE.timer);
+  NUBE.timer = setTimeout(() => sincronizarNube(), seg * 1000);
+  if (NUBE.estado === 'ok' || !NUBE.estado) pintarNube('pendiente');
+}
+// ¿Tiene «a» algo que «b» no tenga? (para no subir si no hace falta)
+function tieneAlgoMas(a, b) { const { st } = combinar(b, a); return st.nuevos + st.actualizados + st.borrados > 0; }
+function sincronizarNube() {
+  if (!nubeActiva() || !D) return Promise.resolve();
+  if (NUBE.enCurso) return NUBE.enCurso;
+  clearTimeout(NUBE.timer);
+  NUBE.enCurso = (async () => {
+    const drv = window.api.drive, gen = NUBE.gen;
+    pintarNube('subiendo');
+    try {
+      await guardarYa();
+      const r = await llamarDrive(() => drv.sincronizar(localStorage.getItem('nube-fecha')));
+      if (!D) return;
+      if (!r.ok) return pintarNube(r.otraClave ? 'otraClave' : /reconectar/.test(r.error || '') ? 'reconectar' : 'error');
+      let subir = NUBE.sucio || (!r.remoto && !r.igual);
+      if (r.remoto) {
+        const otro = r.remoto; for (const c of COLECCIONES) otro[c] ||= []; otro.borrados ||= [];
+        const { data, st } = combinar(D, otro);
+        if (st.nuevos + st.actualizados + st.borrados) {
+          D = data; normalizar(); await window.api.save(D);
+          toast(`☁️ Traído de la nube: ${[st.nuevos && st.nuevos + ' nuevos', st.actualizados && st.actualizados + ' cambiados', st.borrados && st.borrados + ' borrados'].filter(Boolean).join(', ')}`);
+          if (!$('#modal').open) renderQuieto();
+        }
+        if (!subir) subir = tieneAlgoMas(D, otro);
+        localStorage.setItem('nube-fecha', r.fecha);
+      }
+      if (subir) {
+        await guardarYa();
+        const s = await llamarDrive(() => drv.subir(true));
+        if (!s.ok) return pintarNube(/reconectar/.test(s.error || '') ? 'reconectar' : 'error');
+        if (s.fecha) localStorage.setItem('nube-fecha', s.fecha);
+        D.ajustes.driveSubida = new Date().toISOString();
+      }
+      if (NUBE.gen === gen) NUBE.sucio = false;
+      pintarNube(NUBE.sucio ? 'pendiente' : 'ok');
+      if (NUBE.sucio) programarNube(10);
+    } finally { NUBE.enCurso = null; }
+  })();
+  return NUBE.enCurso;
+}
+// Cada 4 minutos mira si hay cambios del otro aparato; y al volver a la app o al salir de ella
+setInterval(() => { if (D && document.visibilityState === 'visible' && !['reconectar', 'otraClave'].includes(NUBE.estado)) sincronizarNube(); }, 4 * 60000);
+document.addEventListener('visibilitychange', () => {
+  if (!D || !nubeActiva()) return;
+  if (document.visibilityState === 'hidden' ? NUBE.sucio : NUBE.estado !== 'reconectar') sincronizarNube();
+});
+// Conectar con Google (tiene que llamarse directamente al tocar, para que se abra la ventana de Google)
+async function conectarNube() {
+  const drv = window.api.drive;
+  drv.preparar();
+  pintarNube('subiendo');
+  const r = await llamarDrive(() => drv.conectar());
+  if (!r.ok) { pintarNube('reconectar'); toast(errorDrive(r.error), 7000); return false; }
+  return true;
+}
+// Aparato nuevo: traer el cuaderno de Google Drive y abrirlo con la contraseña
+async function recuperarDeNube() {
+  const drv = window.api.drive;
+  drv.preparar();
+  $('#login-error').textContent = 'Conectando con Google…';
+  const r = await llamarDrive(() => drv.bajarTexto());
+  $('#login-error').textContent = '';
+  if (!r.ok) return $('#login-error').textContent = r.vacio ? 'En ese Google Drive no hay ningún cuaderno guardado todavía.' : errorDrive(r.error);
+  modal({
+    titulo: '☁️ Recuperar mi cuaderno', ok: 'Abrir',
+    cuerpo: `<p style="margin-top:0">Cuaderno encontrado en tu Google Drive (guardado el ${esc(new Date(r.fecha).toLocaleString('es-ES', { dateStyle: 'short', timeStyle: 'short' }))}).</p>
+      <div class="field"><label>Tu contraseña del cuaderno</label><input type="password" name="pw" autocomplete="current-password"></div>
+      <p class="muted tiny">Es la contraseña que pones para abrir la app, no la de Google. Desde ahora se guardará solo en la nube también desde aquí.</p><p class="error" id="rec-err"></p>`,
+    alAceptar: async dlg => {
+      const err = dlg.querySelector('#rec-err'); err.textContent = 'Abriendo…';
+      const x = await window.api.recuperar(r.texto, dlg.querySelector('[name=pw]').value);
+      if (!x.ok) { err.textContent = 'Contraseña incorrecta.'; return false; }
+      D = x.data; D.ajustes ||= {}; D.ajustes.nube = true;
+      localStorage.setItem('nube-fecha', r.fecha);
+      normalizar(); await window.api.save(D);
+      entrarEnApp();
+      toast('✅ Cuaderno recuperado de Google Drive');
+    },
+  });
+}
+
 // ======================= Acceso =======================
 let creando = false;
 async function pantallaLogin() {
   D = null;
+  pintarNube('');
   $('#brand-centro').textContent = '';
   $('#app').classList.add('hidden');
   $('#login').classList.remove('hidden');
@@ -190,6 +303,7 @@ async function pantallaLogin() {
   $('#pw2').classList.toggle('hidden', !creando);
   $('#login-warning').classList.toggle('hidden', !creando);
   $('#login-btn').textContent = creando ? 'Crear cuaderno' : 'Entrar';
+  $('#nube-recuperar').classList.toggle('hidden', !(creando && window.api.drive?.configurado));
   $('#login-error').textContent = '';
   $('#pw1').value = ''; $('#pw2').value = '';
   const conHuella = !creando && window.api.huella && await window.api.huella.activa();
@@ -229,13 +343,19 @@ $('#login-form').addEventListener('submit', async e => {
       D = r.data;
     }
     normalizar();
-    $('#login').classList.add('hidden');
-    $('#app').classList.remove('hidden');
-    S.view = 'inicio';
-    if (avisoPendiente != null) { abrirDesdeAviso(avisoPendiente); avisoPendiente = null; }
-    render();
+    entrarEnApp();
   } finally { $('#login-btn').disabled = false; $('#login-btn').textContent = textoBtn; }
 });
+
+function entrarEnApp() {
+  $('#login').classList.add('hidden');
+  $('#app').classList.remove('hidden');
+  S.view = 'inicio';
+  if (avisoPendiente != null) { abrirDesdeAviso(avisoPendiente); avisoPendiente = null; }
+  render();
+  NUBE.sucio = false; pintarNube('');
+  if (nubeActiva()) setTimeout(sincronizarNube, 400);
+}
 
 function normalizar() {
   D.ninos ||= []; D.notas ||= []; D.recordatorios ||= []; D.borrados ||= []; D.registros ||= []; D.tratamientos ||= []; D.tomas ||= [];
@@ -252,6 +372,8 @@ function normalizar() {
 
 async function bloquear() {
   await guardarYa();
+  if (nubeActiva() && NUBE.sucio) { $('#save-status').textContent = '☁️ Subiendo…'; await Promise.race([sincronizarNube(), new Promise(res => setTimeout(res, 10000))]); }
+  clearTimeout(NUBE.timer);
   await window.api.lock();
   if ($('#modal').open) $('#modal').close();
   pantallaLogin();
@@ -1963,19 +2085,22 @@ function vAyuda() {
       <p>Si pegas también el <strong>parte con los ABANDONOS</strong>, la app busca a esos niños en tu cuaderno y te ofrece registrarles la salida.</p>`)}
   ${s('📄 Informes', `<p>En la ficha, <strong>«📄 Informe PDF»</strong>: elige las fechas y qué incluir. Puedes añadir una valoración final. ${window.api.esWeb ? 'En el móvil se abre el informe y eliges <strong>«Guardar como PDF»</strong>.' : 'Se guarda donde elijas y se abre solo.'}</p>`)}
   ${s('🔒 Seguridad, huella y copias', `<ul>
-      <li>Todo se guarda <strong>cifrado y solo en este dispositivo</strong>. No se envía nada a internet.</li>
+      <li>Todo se guarda <strong>cifrado en este dispositivo</strong>. Solo sale a internet si activas «Guardar en la nube» (Google Drive), y sale cifrado: nadie puede leerlo sin tu contraseña.</li>
       <li><strong>Si olvidas la contraseña, no se pueden recuperar los datos.</strong> Apúntala en un sitio seguro.</li>
       <li>Se bloquea sola tras unos minutos sin usarla (se cambia en Ajustes).</li>
       <li>En el móvil puedes activar la <strong>huella</strong> en Ajustes → Seguridad.</li>
       <li>Guarda una <strong>copia</strong> a menudo (Ajustes → «Guardar copia»), sobre todo en el móvil: si se borran los datos de Chrome, se pierde lo que hay en él.</li>
       <li>Para pasar datos entre el ordenador y el móvil: «Guardar copia» en uno → pasa el archivo → «Abrir una copia…» → <strong>Combinar</strong> en el otro.</li></ul>`)}
-  ${s('☁️ Google Drive: móvil y ordenador con lo mismo', `<ol>
-      <li>En el aparato donde has escrito: Ajustes → <strong>«Subir copia a Google Drive»</strong>. La primera vez te pide entrar con tu cuenta de Google y dar permiso.</li>
-      <li>En el otro aparato: Ajustes → <strong>«Sincronizar desde Google Drive»</strong>, escribe tu contraseña y elige <strong>Combinar</strong>. Se junta lo de los dos y se vuelve a subir.</li></ol>
-      <ul><li>Se sube el archivo <strong>cifrado</strong>: en Drive verás «cuaderno-educadora.enc» y nadie puede abrirlo sin tu contraseña.</li>
+  ${s('☁️ Guardar en la nube (Google Drive)', `<ol>
+      <li>En <strong>Ajustes → «☁️ Guardar en la nube»</strong>, pulsa <strong>«Activar con mi cuenta de Google»</strong>, entra con tu cuenta y da permiso.</li>
+      <li>Ya está: cada cambio se sube solo a los pocos segundos, y al entrar en la app se trae lo que hayas hecho en el otro aparato. Abajo en el menú (en el ordenador) ves «☁️ En la nube · hora».</li>
+      <li>En un <strong>móvil u ordenador nuevo</strong> (o si se te rompe el móvil): al abrir la app por primera vez, pulsa <strong>«☁️ Ya tengo un cuaderno en Google Drive»</strong>, entra con Google y escribe la contraseña del cuaderno. Aparece todo.</li></ol>
+      <ul><li>Se sube el archivo <strong>cifrado</strong> con la contraseña del cuaderno: en Drive verás «cuaderno-educadora.enc» y nadie puede abrirlo sin tu contraseña, tampoco Google.</li>
       <li>La app solo puede ver ese archivo, no tus fotos ni tus documentos.</li>
-      <li>No es automático: acuérdate de subir al terminar y de sincronizar al empezar en el otro aparato.</li>
-      <li>Usa la <strong>misma contraseña</strong> en el móvil y en el ordenador.</li></ul>`)}
+      <li>Usa la <strong>misma contraseña</strong> en el móvil y en el ordenador.</li>
+      <li>En el móvil, Google da permiso para una hora. Cuando caduca sale arriba <strong>«☁️ Toca para guardar en la nube»</strong>: tócalo y sigue. Mientras tanto todo se guarda en el móvil y se sube después.</li>
+      <li>Sin internet no pasa nada: se sube cuando vuelva la conexión.</li>
+      <li>Si se cambia la contraseña en un aparato, en el otro saldrá «La nube tiene otra contraseña»: tócalo y escribe la nueva.</li></ul>`)}
   ${s('❓ Preguntas frecuentes', `
       <p><strong>Un niño se ha ido del centro.</strong> En su ficha → pestaña Ficha → «Registrar salida». Pasa a «Han salido» y no se borra nada.</p>
       <p><strong>¿Puedo borrar a un niño?</strong> Sí, en su ficha. Antes, saca un informe PDF si lo puedes necesitar.</p>
@@ -2039,15 +2164,22 @@ function vAjustes() {
   </div>
   ${tarjetaAvisos()}
   <div class="card" style="max-width:720px">
-    <div class="card-title"><h2>Google Drive</h2></div>
-    ${window.api.drive?.configurado ? `
-    <p class="muted" style="margin-top:0">Para tener lo mismo en el móvil y en el ordenador. A tu Google Drive solo se sube el archivo <strong>cifrado</strong>: sin tu contraseña nadie puede leerlo, tampoco Google. La app solo puede ver ese archivo, no el resto de tu Drive.</p>
+    <div class="card-title"><h2>☁️ Guardar en la nube (Google Drive)</h2></div>
+    ${!window.api.drive?.configurado ? '<p class="muted" style="margin:0">La conexión con Google Drive todavía no está activada en esta versión.</p>'
+    : a.nube ? `
+    <p style="margin-top:0"><strong>✅ Activado.</strong> Cada cambio se guarda solo en tu Google Drive y, al entrar, se trae lo que hayas hecho en el otro aparato.</p>
+    <p class="muted tiny" style="margin:0 0 10px">${localStorage.getItem('nube-fecha') ? 'Última vez en la nube: ' + esc(new Date(localStorage.getItem('nube-fecha')).toLocaleString('es-ES', { dateStyle: 'short', timeStyle: 'short' })) + '. ' : ''}Se sube el archivo <strong>cifrado</strong> con tu contraseña: ni Google puede leerlo.${window.api.esWeb ? ' En el móvil, Google pide permiso cada hora: si ves «☁️ Toca para guardar en la nube», tócalo.' : ''}</p>
     <div class="row">
-      <button class="btn primary" data-action="driveSubir">☁️⬆ Subir copia a Google Drive</button>
-      <button class="btn" data-action="driveBajar">🔄 Sincronizar desde Google Drive</button>
+      <button class="btn primary" data-action="nubeAhora">🔄 Sincronizar ahora</button>
+      <button class="btn" data-action="nubeDesactivar">Dejar de guardar en la nube</button>
     </div>
-    <p class="muted tiny" style="margin:10px 0 0">${a.driveSubida ? `Última subida desde aquí: ${esc(new Date(a.driveSubida).toLocaleString('es-ES', { dateStyle: 'short', timeStyle: 'short' }))}. ` : ''}Cuando termines de escribir, pulsa «Subir». En el otro aparato, pulsa «Sincronizar»: se combina sin perder nada y se vuelve a subir. · <a href="#" data-action="driveDesconectar">Desconectar</a></p>`
-    : `<p class="muted" style="margin:0">La conexión con Google Drive todavía no está activada en esta versión.</p>`}
+    <details style="margin-top:10px"><summary class="muted tiny" style="cursor:pointer">Opciones avanzadas</summary>
+      <div class="row" style="margin-top:8px"><button class="btn small" data-action="driveBajar">Abrir la copia de la nube con otra contraseña…</button>
+      <button class="btn small" data-action="driveDesconectar">Desconectar la cuenta de Google</button></div></details>`
+    : `
+    <p class="muted" style="margin-top:0">Guarda todo el cuaderno en tu Google Drive de forma automática: si se pierde o se rompe el móvil, no se pierde nada, y el móvil y el ordenador tienen siempre lo mismo. Se sube <strong>cifrado</strong> con tu contraseña: sin ella nadie puede leerlo, tampoco Google. La app solo ve ese archivo, no el resto de tu Drive.</p>
+    <button class="btn primary" data-action="nubeActivar">☁️ Activar con mi cuenta de Google</button>
+    <p class="muted tiny" style="margin:10px 0 0">Usa la <strong>misma contraseña</strong> del cuaderno en el móvil y en el ordenador.</p>`}
   </div>
   <div class="card" style="max-width:720px">
     <div class="card-title"><h2>Pasar datos entre el ordenador y el móvil</h2></div>
@@ -2746,6 +2878,27 @@ const ACCIONES = {
     const file = await window.api.pickBackup(); if (!file) return;
     abrirImportar(file);
   },
+  nubeActivar: async () => {
+    if (!(await conectarNube())) return;
+    D.ajustes.nube = true; guardar();
+    await sincronizarNube();
+    if (NUBE.estado === 'ok') toast('✅ Guardado en la nube. A partir de ahora se guarda solo.');
+    else if (NUBE.estado === 'otraClave') toast('En tu Drive hay un cuaderno con otra contraseña. Toca el aviso de arriba para abrirlo.', 8000);
+    render();
+  },
+  nubeDesactivar: () => confirmar('Dejar de guardar en la nube', 'Los cambios de este aparato ya no se subirán solos. Lo que ya está en tu Google Drive no se borra.', 'Dejar de guardar', () => {
+    D.ajustes.nube = false; clearTimeout(NUBE.timer); guardar(); pintarNube(''); render();
+  }),
+  nubeAhora: async () => {
+    if (!nubeActiva()) { S.view = 'ajustes'; return render(); }
+    if (NUBE.estado === 'otraClave') return ACCIONES.driveBajar();
+    if (NUBE.estado === 'reconectar' && !(await conectarNube())) return;
+    await sincronizarNube();
+    if (NUBE.estado === 'ok') toast('☁️ Todo guardado en la nube');
+    else if (NUBE.estado === 'error') toast('No hay conexión con Google ahora mismo. Se subirá en cuanto haya internet.');
+    if (S.view === 'ajustes') render();
+  },
+  nubeRecuperar: () => recuperarDeNube(),
   driveSubir: async () => {
     const drv = window.api.drive;
     drv.preparar();
@@ -2753,7 +2906,7 @@ const ACCIONES = {
     toast('Subiendo a Google Drive…');
     const r = await llamarDrive(() => drv.subir());
     if (!r.ok) return toast(errorDrive(r.error), 7000);
-    D.ajustes.driveSubida = new Date().toISOString(); guardar();
+    D.ajustes.driveSubida = new Date().toISOString(); if (r.fecha) localStorage.setItem('nube-fecha', r.fecha); guardar();
     toast('✅ Copia subida a Google Drive');
     if (S.view === 'ajustes') render();
   },
@@ -2770,12 +2923,12 @@ const ACCIONES = {
       despues: async modo => {
         if (modo !== 'combinar') return;
         const s = await llamarDrive(() => drv.subir());
-        if (s.ok) { D.ajustes.driveSubida = new Date().toISOString(); guardar(); }
+        if (s.ok) { D.ajustes.driveSubida = new Date().toISOString(); if (s.fecha) localStorage.setItem('nube-fecha', s.fecha); NUBE.sucio = false; pintarNube('ok'); }
       },
     });
   },
   driveDesconectar: () => confirmar('Desconectar Google Drive', 'La próxima vez que subas o sincronices te pedirá entrar otra vez con tu cuenta de Google. La copia que ya está en Drive no se borra.', 'Desconectar', async () => {
-    await window.api.drive.desconectar(); toast('Google Drive desconectado');
+    await window.api.drive.desconectar(); toast('Google Drive desconectado'); if (nubeActiva()) pintarNube('reconectar');
   }),
   carpeta: () => window.api.dataFolder(),
 };
@@ -2787,6 +2940,7 @@ function errorDrive(e) {
   e = String(e || '');
   if (/popup/.test(e)) return 'El navegador ha bloqueado la ventana de Google. Permite las ventanas emergentes y vuelve a pulsar.';
   if (/reconectar/.test(e)) return 'Hay que volver a conectar con Google: pulsa el botón otra vez.';
+  if (/invalid_client|unauthorized_client|redirect_uri/.test(e)) return 'La app todavía no está bien dada de alta en Google (' + e + ').';
   if (/access_denied|cancel/.test(e)) return 'No se ha dado permiso en Google.';
   if (/tiempo/.test(e)) return 'Se ha tardado demasiado en entrar en Google. Vuelve a probar.';
   if (/drive-403/.test(e)) return 'Google no ha dado permiso para guardar en Drive. Desconecta y vuelve a conectar marcando la casilla de Drive.';
