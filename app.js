@@ -2,7 +2,7 @@
 /* Cuaderno Educadora — interfaz. Todo el estado vive en `D` y se guarda cifrado vía window.api. */
 
 // ======================= Constantes =======================
-const VERSION_APP = '1.29.0'; // igual que package.json (preparar-web.js lo comprueba)
+const VERSION_APP = '1.30.0'; // igual que package.json (preparar-web.js lo comprueba)
 const ETIQUETAS = ['Conducta', 'Escuela', 'Salud', 'Emocional', 'Familia', 'Idioma', 'Convivencia', 'Logro', 'Ocio', 'Documentación'];
 const ANIMOS = {
   1: { face: '😢', txt: 'Muy mal' },
@@ -2060,6 +2060,51 @@ function tarjetaSalidasNino(n) {
     ${l.slice(0, 5).map(fila).join('')}${l.length > 5 ? `<details><summary class="muted tiny" style="cursor:pointer">Ver todas (${l.length})</summary>${l.slice(5).map(fila).join('')}</details>` : ''}</div>`;
 }
 
+// ======================= Pasar los niños a una compañera =======================
+// Archivo cifrado con una contraseña aparte, solo con los datos de los niños (sin ajustes ni nada personal).
+// Ella lo abre con «Abrir una copia» y se combina con lo suyo; sus ajustes y su contraseña no cambian.
+function abrirPasarCompanera() {
+  const activos = D.ninos.filter(n => !n.baja), bajas = D.ninos.length - activos.length;
+  const op = (name, txt, sub, checked = true) => `<label class="check" style="align-items:flex-start;margin-bottom:8px"><input type="checkbox" name="${name}" ${checked ? 'checked' : ''}><span>${txt}${sub ? `<br><span class="muted tiny">${sub}</span>` : ''}</span></label>`;
+  modal({
+    titulo: '📤 Pasar los niños a una compañera', ok: 'Crear archivo',
+    cuerpo: `<p class="muted" style="margin-top:0">Se crea un archivo cifrado <strong>solo con los datos de los niños</strong>. No lleva tu contraseña, tu nombre ni tus ajustes.</p>
+      <div class="section-label">Qué niños</div>
+      ${op('bajas', `Incluir también los que ya no están (${bajas})`, '', false)}
+      <div class="section-label">Qué datos (las fichas con fotos, documentos y abandonos van siempre)</div>
+      ${op('trat', 'Tratamientos y medicación', 'Tratamientos, tomas y medicación puntual')}
+      ${op('sal', 'Salidas')}
+      ${op('agenda', 'Recordatorios de esos niños', 'Citas, juzgado, médico…')}
+      ${op('rec', 'Recuento diario', 'Comidas, sueño, ducha… de los últimos meses', false)}
+      ${op('diario', 'Diario, ánimo y notas', 'Lo que has escrito tú de cada niño. Mira si quieres pasarlo.', false)}
+      <div class="section-label">Contraseña del archivo</div>
+      <p class="muted tiny" style="margin-top:0">Pon una <strong>distinta de la tuya</strong> y díselas a ella en persona, no por el mismo sitio por donde le mandes el archivo.</p>
+      <div class="grid2"><div class="field"><input type="password" name="pw1" placeholder="Contraseña (mín. 6)" autocomplete="new-password"></div>
+      <div class="field"><input type="password" name="pw2" placeholder="Repítela" autocomplete="new-password"></div></div>
+      <p class="error" id="paq-err"></p>`,
+    alAceptar: async dlg => {
+      const f = dlg.querySelector('form').elements, err = dlg.querySelector('#paq-err');
+      if (f.pw1.value.length < 6) { err.textContent = 'La contraseña debe tener al menos 6 caracteres.'; return false; }
+      if (f.pw1.value !== f.pw2.value) { err.textContent = 'Las dos contraseñas no coinciden.'; return false; }
+      const ninos = f.bajas.checked ? D.ninos : activos, ids = new Set(ninos.map(n => n.id)), de = l => l.filter(x => ids.has(x.ninoId));
+      const paq = { formatoPaquete: 1, paquete: true, creado: new Date().toISOString(), ninos, borrados: [],
+        notas: f.diario.checked ? de(D.notas) : [], recordatorios: f.agenda.checked ? de(D.recordatorios) : [],
+        registros: f.rec.checked ? de(D.registros) : [], tratamientos: f.trat.checked ? de(D.tratamientos) : [],
+        tomas: f.trat.checked ? de(D.tomas) : [], salidas: f.sal.checked ? de(D.salidas) : [] };
+      err.textContent = 'Cifrando…';
+      await guardarYa();
+      const r = await window.api.exportPaquete(paq, f.pw1.value);
+      if (!r) { err.textContent = ''; return false; }
+      modal({ titulo: '✅ Archivo creado', ok: 'Entendido', cuerpo: `<p style="margin-top:0">Con ${ninos.length} ${ninos.length === 1 ? 'niño' : 'niños'}. ${window.api.esWeb ? 'Está en la carpeta <strong>Descargas</strong>' : 'Está donde lo has guardado'} y se llama <strong>ninos-para-companera-….enc</strong>.</p>
+        <p><strong>Qué tiene que hacer ella:</strong></p>
+        <ol><li>Instalar la app y crear <strong>su propio cuaderno</strong> con su contraseña (si no lo tiene ya).</li>
+        <li>Ir a <strong>Ajustes → Copias de seguridad → «Abrir una copia»</strong>, elegir el archivo y escribir la contraseña del archivo.</li>
+        <li>Los niños se añaden a lo suyo. Sus ajustes y su contraseña no cambian.</li></ol>
+        <p class="muted tiny">Pásaselo en mano o por un medio del centro, y bórralo de Descargas cuando lo tenga.</p>` });
+    },
+  });
+}
+
 // ======================= Pegar ficha de ingreso desde Teams =======================
 // «Traslado procedente de Giralda traído por CNP» → «Giralda». Admite faltas («procendente») y corta
 // lo que va detrás del centro (traído por…, acompañado de…, el día…, a las…).
@@ -2475,6 +2520,7 @@ function vAyuda() {
       <li>En el móvil puedes activar la <strong>huella</strong> en Ajustes → Seguridad.</li>
       <li>Guarda una <strong>copia</strong> a menudo (Ajustes → «Guardar copia»), sobre todo en el móvil: si se borran los datos de Chrome, se pierde lo que hay en él.</li>
       <li>Para pasar datos entre el ordenador y el móvil: «Guardar copia» en uno → pasa el archivo → «Abrir una copia…» → <strong>Combinar</strong> en el otro.</li></ul>`)}
+  ${s('📤 Pasar los niños a una compañera', `<ol><li>Ajustes → Copias de seguridad → <strong>«📤 Pasar los niños a una compañera»</strong>.</li><li>Elige qué pasar (las fichas con fotos van siempre; el diario y tus notas solo si lo marcas) y pon una <strong>contraseña solo para ese archivo</strong>, distinta de la tuya.</li><li>Dale el archivo y, por otro lado, la contraseña.</li><li>Ella crea su cuaderno con su contraseña y va a Ajustes → <strong>«Abrir una copia»</strong>. Los niños se añaden a lo suyo; <strong>no se lleva tu contraseña ni tus ajustes</strong>.</li></ol><p class="muted">Son datos de menores: que coordinación lo sepa, y borra el archivo de Descargas cuando ella lo tenga.</p>`)}
   ${s('☁️ Guardar en la nube (Google Drive)', `<ol>
       <li>En <strong>Ajustes → «☁️ Guardar en la nube»</strong>, pulsa <strong>«Activar con mi cuenta de Google»</strong>, entra con tu cuenta y da permiso.</li>
       <li>Ya está: cada cambio se sube solo a los pocos segundos, y al entrar en la app se trae lo que hayas hecho en el otro aparato. Abajo en el menú (en el ordenador) ves «☁️ En la nube · hora».</li>
@@ -2543,6 +2589,7 @@ function vAjustes() {
     <div class="row">
       <button class="btn" data-action="exportar">💾 Guardar copia${window.api.esWeb ? '' : '…'}</button>
       <button class="btn" data-action="importar">Abrir una copia…</button>
+      <button class="btn" data-action="pasarCompanera">📤 Pasar los niños a una compañera</button>
       ${window.api.dataFolder ? '<button class="btn" data-action="carpeta">Abrir carpeta de datos</button>' : ''}
     </div>
   </div>
@@ -3388,6 +3435,7 @@ const ACCIONES = {
     },
   }),
   exportar: async () => { await guardarYa(); const r = await window.api.exportBackup(); if (r) toast(window.api.esWeb ? 'Copia guardada en Descargas' : 'Copia guardada'); },
+  pasarCompanera: () => abrirPasarCompanera(),
   importar: async () => {
     const file = await window.api.pickBackup(); if (!file) return;
     abrirImportar(file);
@@ -3466,7 +3514,7 @@ function abrirImportar(file, { titulo = 'Abrir una copia', aviso = '', despues }
     modal({
       titulo, ok: 'Continuar',
       cuerpo: `${aviso ? `<p class="muted" style="margin-top:0">${esc(aviso)}</p>` : ''}
-        <div class="field"><label>Contraseña con la que se hizo la copia</label><input type="password" name="pw"></div>
+        <div class="field"><label>Contraseña con la que se hizo la copia (o la del archivo que te ha pasado tu compañera)</label><input type="password" name="pw"></div>
         <div class="section-label">¿Qué hacer con los datos?</div>
         <label class="check" style="margin-bottom:10px;align-items:flex-start"><input type="radio" name="modo" value="combinar" checked>
           <span><strong>Combinar</strong> (recomendado)<br><span class="muted tiny">Añade lo nuevo de la copia y se queda con lo más reciente de cada ficha y nota. Para pasar datos entre el ordenador y el móvil.</span></span></label>
@@ -3479,6 +3527,13 @@ function abrirImportar(file, { titulo = 'Abrir una copia', aviso = '', despues }
         const r = await window.api.importBackup(file, dlg.querySelector('[name=pw]').value);
         if (!r.ok) { err.textContent = r.antiguo ? 'Esta copia es de una versión anterior del programa de ordenador. Abre el programa del ordenador (se actualiza solo) y vuelve a guardar la copia.' : 'Contraseña incorrecta o archivo dañado.'; return false; }
         await guardarYa();
+        if (r.data.paquete) {
+          const otro = r.data; delete otro.ajustes;
+          const { data, st } = combinar(D, otro);
+          D = data; normalizar(); await window.api.save(D);
+          toast(`📥 Niños de tu compañera añadidos: ${st.nuevos} nuevos, ${st.actualizados} actualizados`, 6000);
+          S.view = 'ninos'; return render();
+        }
         if (dlg.querySelector('[name=modo]:checked').value === 'sustituir') {
           D = r.data; normalizar(); await window.api.save(D); toast('Copia restaurada');
         } else {

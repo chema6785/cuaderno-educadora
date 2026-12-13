@@ -300,6 +300,13 @@
       descargar(await get('datos'), `copia-cuaderno-${hoy()}.enc`);
       return 'Descargas';
     },
+    exportPaquete: async (obj, pw) => {
+      if (!key) throw new Error('Cuaderno bloqueado');
+      if (!pw || pw.length < 6) return false;
+      const s = crypto.getRandomValues(new Uint8Array(16));
+      descargar(await cifrar(obj, await derivar(pw, s, ITER), s), `ninos-para-companera-${hoy()}.enc`);
+      return 'Descargas';
+    },
     pickBackup: () => new Promise(res => {
       const i = document.createElement('input');
       i.type = 'file'; i.accept = '.enc,application/octet-stream,*/*';
