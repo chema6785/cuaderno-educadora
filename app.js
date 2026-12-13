@@ -2,7 +2,7 @@
 /* Cuaderno Educadora — interfaz. Todo el estado vive en `D` y se guarda cifrado vía window.api. */
 
 // ======================= Constantes =======================
-const VERSION_APP = '1.39.0'; // igual que package.json (preparar-web.js lo comprueba)
+const VERSION_APP = '1.39.1'; // igual que package.json (preparar-web.js lo comprueba)
 const ETIQUETAS = ['Conducta', 'Escuela', 'Salud', 'Emocional', 'Familia', 'Idioma', 'Convivencia', 'Logro', 'Ocio', 'Documentación'];
 const ANIMOS = {
   1: { face: '😢', txt: 'Muy mal' },
@@ -2406,7 +2406,7 @@ function abrirParteTeams() {
       ${actual ? `<div class="row" style="margin:8px 0 12px"><button type="button" class="btn small" id="parte-rellenar">Poner ${c.dentro} a las ${actual}</button>
         ${HORAS_PARTE.some(h => p.horas[h] !== undefined && p.horas[h] !== '') ? `<button type="button" class="btn small" id="parte-repetir">Repetir el último número</button>` : ''}</div>` : ''}
       <div class="field" style="margin-bottom:10px"><label>Notas debajo de las <span id="parte-nota-h">${actual || '07:00'}</span> <span class="muted tiny">(toca otra hora para cambiar)</span></label>
-        <textarea id="parte-nota" style="min-height:64px" placeholder="🟣7 nuevos ingresos&#10;🔴2 abandonos&#10;🟢Reingreso … 16.25h"></textarea>
+        <textarea id="parte-nota" rows="3" style="min-height:84px" placeholder="Vacío. Escribe lo que ha pasado a esta hora, o pulsa ✨ abajo."></textarea>
         <div class="row" style="margin-top:6px;align-items:center"><button type="button" class="btn small" id="parte-eventos">✨ Poner lo que ha pasado (según la app)</button><span class="muted tiny" id="parte-eventos-info"></span></div></div>
       <textarea id="parte-txt" style="min-height:260px;font-family:inherit"></textarea>
       <p class="muted tiny" style="margin:6px 0 0">Puedes retocar el texto antes de copiarlo.</p>
