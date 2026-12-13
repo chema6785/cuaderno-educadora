@@ -2,7 +2,7 @@
 /* Cuaderno Educadora — interfaz. Todo el estado vive en `D` y se guarda cifrado vía window.api. */
 
 // ======================= Constantes =======================
-const VERSION_APP = '1.40.0'; // igual que package.json (preparar-web.js lo comprueba)
+const VERSION_APP = '1.41.0'; // igual que package.json (preparar-web.js lo comprueba)
 const ETIQUETAS = ['Conducta', 'Escuela', 'Salud', 'Emocional', 'Familia', 'Idioma', 'Convivencia', 'Logro', 'Ocio', 'Documentación'];
 const ANIMOS = {
   1: { face: '😢', txt: 'Muy mal' },
@@ -473,6 +473,12 @@ setInterval(() => {
 }, 15000);
 
 // ======================= Navegación =======================
+// Buscador de móviles en el Recuento: deja solo las camas cuyo móvil, nombre o cama coincide
+document.addEventListener('input', e => {
+  if (e.target.id !== 'rec-buscar-movil') return;
+  const q = sinTildes(e.target.value).toLowerCase().trim();
+  document.querySelectorAll('.rec-grid .rec-tile').forEach(t => { t.hidden = !!q && !(t.dataset.busca || '').includes(q); });
+});
 document.addEventListener('click', e => {
   const nav = e.target.closest('[data-nav]');
   if (nav) { S.view = nav.dataset.nav; S.childId = null; render(); return; }
@@ -616,7 +622,7 @@ function vNinos() {
   return `
   <div class="view-head">
     <h1>Niños</h1>
-    <div class="actions"><button class="btn" data-action="pegarTeams">📋 Pegar desde Teams</button><button class="btn primary" data-action="nuevoNino">+ Nuevo niño</button></div>
+    <div class="actions"><button class="btn" data-action="listaMoviles">📱 Móviles</button><button class="btn" data-action="pegarTeams">📋 Pegar desde Teams</button><button class="btn primary" data-action="nuevoNino">+ Nuevo niño</button></div>
   </div>
   ${(cc => cc ? `<div class="camas-barra">
     <div class="camas-txt">🛏 <strong>${cc.libres.length} camas libres</strong> · ${cc.ocupadas} ocupadas de ${cc.total}${cc.sinCama.length ? ` · <span style="color:var(--coral)">${cc.sinCama.length} sin cama</span>` : ''}</div>
@@ -1612,6 +1618,7 @@ function vRecuento() {
   return cab + `
   <div class="card rec-resumen" id="rec-resumen">${resumenRec(f, k, lista)}</div>
   ${k === 'u' ? `<div class="seg rec-turnos"><span class="muted">Turno:</span>${turnosDucha().map(x => `<button class="${x.k === S.recTurno ? 'on' : ''}" data-action="recTurno" data-t="${x.k}">${x.n}${x.ini ? `<span class="rec-cnt">${x.ini}–${x.fin}</span>` : ''}</button>`).join('')}</div>` : ''}
+  ${esRecMovil(k) ? `<div class="row rec-buscar-movil"><input type="search" id="rec-buscar-movil" placeholder="🔎 Busca el móvil: Samsung, iPhone, negro…" autocomplete="off"><button class="btn" data-action="listaMoviles">📋 Lista de móviles</button></div>` : ''}
   <div class="rec-grid ${D.ajustes.recFotos ? 'con-fotos' : ''}" data-tipo="${k}">${tiles}</div>
   ${k === 'l' ? '<p class="muted tiny" style="margin-top:12px">Toca una cama para ponerle su tarea de limpieza. Sale escrita en la columna «Limpieza» del parte.</p>' : `<div class="row" style="margin-top:14px;justify-content:flex-end">
     <button class="btn" data-action="recTodos">Marcar todos: ${t.ico} ${t.n.toLowerCase()}</button>
@@ -1634,8 +1641,41 @@ function tileRec(n, f, k) {
     extra = u ? `<span class="${dias >= 2 ? 'rec-alerta' : ''}">hace ${dias} d</span>` : '<span class="rec-alerta">sin ducha</span>';
   }
   const foto = D.ajustes.recFotos ? `<span class="rec-foto">${n.foto ? `<img src="${esc(srcCara(n))}" alt="">` : `<span class="rec-ini">${esc(iniciales(n))}</span>`}${hora ? '<i class="rec-ok">✓</i>' : ''}</span>` : '';
-  return `<button class="rec-tile ${hora ? 'on' : ''} ${foto ? 'con-foto' : ''}" data-action="recToggle" data-id="${n.id}" title="${esc(nombreNino(n))}">${foto}
+  return `<button class="rec-tile ${hora ? 'on' : ''} ${foto ? 'con-foto' : ''}" data-action="recToggle" data-id="${n.id}" data-busca="${esc(sinTildes([n.movil, nombreNino(n), n.ubicacion].join(' ')).toLowerCase())}" title="${esc(nombreNino(n))}">${foto}
     <b>${esc(n.ubicacion || iniciales(n))}</b><span class="rec-nom">${abandonoAbierto(n) ? '🏃 ' : salidaAbierta(n) ? '🚶 ' : ''}${esc(nombreNino(n))}</span>${esRecMovil(k) ? `<span class="rec-movil">📱 ${n.movil ? esc(n.movil) : 'sin modelo'}</span>` : ''}<span class="rec-hora">${extra || (abandonoAbierto(n) ? '<span class="rec-alerta">abandono</span>' : salidaAbierta(n) ? `<span class="rec-salida">${esc(salidaAbierta(n).motivo || 'salida')}</span>` : '')}</span></button>`;
+}
+// ---- Lista de móviles: de quién es cada móvil (para entregarlos y recogerlos) ----
+const sinMovil = n => !n.movil || /no tiene|sin movil|ninguno/.test(sinTildes(n.movil));
+function htmlListaMoviles(f, k, q = '') {
+  const qq = sinTildes(q).toLowerCase().trim();
+  const lista = ninosDelDia(f).filter(n => !qq || sinTildes([n.movil, nombreNino(n), n.ubicacion].join(' ')).toLowerCase().includes(qq));
+  const con = lista.filter(n => !sinMovil(n)).sort((a, b) => sinTildes(a.movil).localeCompare(sinTildes(b.movil)) || porCama(a, b));
+  const sin = lista.filter(sinMovil);
+  const fila = n => { const r = registro(f, n.id), e = r?.e, p = r?.p;
+    return `<button type="button" class="movil-fila ${r?.[k] ? 'on' : ''}" data-mov="${n.id}">${avatar(n, 'sm')}
+      <span class="movil-mod">📱 ${esc(n.movil)}</span>
+      <span class="movil-quien"><strong>${esc(nombreNino(n))}</strong><span class="muted">${esc(n.ubicacion || 'sin cama')}${abandonoAbierto(n) ? ' · 🏃 abandono' : salidaAbierta(n) ? ' · 🚶 fuera' : ''}</span></span>
+      <span class="movil-est">${e ? `📲 ${e}` : ''}${p ? ` 📱 ${p}` : ''}</span></button>`; };
+  return `${con.length ? con.map(fila).join('') : '<p class="muted">Ningún móvil coincide.</p>'}
+    ${sin.length ? `<p class="muted tiny" style="margin:12px 0 4px">Sin móvil apuntado (${sin.length}): ${sin.map(n => esc(nombreNino(n)) + (n.ubicacion ? ` (${esc(n.ubicacion)})` : '')).join(', ')}. Ponlo en su ficha, en «Móvil (marca / modelo)».</p>` : ''}`;
+}
+function abrirListaMoviles() {
+  const f = S.view === 'recuento' && S.recFecha ? S.recFecha : hoyISO();
+  const k = S.view === 'recuento' && esRecMovil(S.recTipo) ? S.recTipo : 'e';
+  const t = tipoRec(k);
+  modal({
+    titulo: '📱 De quién es cada móvil', ok: 'Cerrar',
+    cuerpo: `<p class="muted" style="margin-top:0">Ordenados por modelo. Toca una fila para apuntar <strong>${t.ico} ${t.n.toLowerCase()}</strong> (${esc(fmtFecha(f))}). Vuelve a tocarla para quitarlo.</p>
+      <input type="search" id="mov-buscar" placeholder="🔎 Escribe lo que ves en el móvil: Samsung, A07, iPhone, negro…" autocomplete="off" style="width:100%;margin-bottom:10px">
+      <div id="mov-lista" class="movil-lista">${htmlListaMoviles(f, k)}</div>`,
+    alAbrir: dlg => {
+      const inp = dlg.querySelector('#mov-buscar'), cont = dlg.querySelector('#mov-lista');
+      const pintar = () => { cont.innerHTML = htmlListaMoviles(f, k, inp.value); };
+      inp.addEventListener('input', pintar);
+      cont.addEventListener('click', e => { const b = e.target.closest('[data-mov]'); if (!b) return;
+        marcarRec(f, b.dataset.mov, k, !registro(f, b.dataset.mov)?.[k]); guardar(); pintar(); if (S.view === 'recuento') render(); });
+    },
+  });
 }
 // Tarea de limpieza de un niño ese día (texto libre o una de las habituales)
 function abrirLimpieza(n, f) {
@@ -2959,7 +2999,7 @@ function vAyuda() {
       <ul><li>En Ducha eliges el turno (<strong>Turno 1, Turno 2 o fuera de turno</strong>; sale solo según la hora). Cada cama muestra en qué turno se duchó, y las que faltan, hace cuántos días (en rojo si son 2 o más).</li>
       <li><strong>📷 Fotos:</strong> pulsa «📷 Fotos» arriba y cada cama mostrará la cara del niño, para reconocerlo de un vistazo. En <strong>Niños → 🙂 Caras</strong> tienes todas las fotos con su cama, y te avisa de quién no tiene foto.</li>
       <li>Están las mismas casillas que el parte en papel: <strong>desayuno, fruta, comida, merienda, cena, ducha, limpieza, entrega y recogida del móvil</strong>.</li>
-      <li><strong>📲 Entrega / 📱 Recogida móvil:</strong> en cada cama sale el modelo de su móvil. Los sábados y domingos no hace falta: tienen el móvil todo el día.</li>
+      <li><strong>📲 Entrega / 📱 Recogida móvil:</strong> en cada cama sale el modelo de su móvil. Arriba puedes <strong>buscar</strong> («Samsung», «negro»…) y solo quedan las camas de ese móvil. <strong>«📋 Lista de móviles»</strong> (también en Niños → «📱 Móviles») los muestra ordenados por modelo, con la foto y la cama de cada uno: tocas la fila y queda apuntado. Los sábados y domingos no hace falta: tienen el móvil todo el día.</li>
       <li><strong>🧹 Limpieza:</strong> toca la cama y elige la tarea (Lavandería, Comedor, Habitación…). Sale escrita en la columna «Limpieza» del parte.</li>
       <li>Si en Ajustes indicas los <strong>módulos</strong> (qué literas van en cada uno), arriba podrás elegir hacer el recuento solo de tu módulo.</li>
       <li>El <strong>horario del centro</strong> se cambia en Ajustes; con él se ve en Inicio qué toca ahora y qué viene después.</li>
@@ -3774,6 +3814,7 @@ const ACCIONES = {
   },
   editarHorario: () => { S.view = 'ajustes'; render(); setTimeout(() => { const t = $('#aj-horario'); if (t) { t.scrollIntoView({ block: 'center' }); t.focus(); } }, 50); },
   actualizarWeb: () => actualizarWeb(),
+  listaMoviles: () => abrirListaMoviles(),
   cerrarAvisoVersion: () => { sessionStorage.setItem('version-cerrada', versionNueva || ''); versionNueva = null; pintarAvisoVersion(); },
   buscarActualizacion: async () => {
     const v = await buscarVersionWeb();
