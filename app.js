@@ -2,7 +2,7 @@
 /* Cuaderno Educadora — interfaz. Todo el estado vive en `D` y se guarda cifrado vía window.api. */
 
 // ======================= Constantes =======================
-const VERSION_APP = '1.27.0'; // igual que package.json (preparar-web.js lo comprueba)
+const VERSION_APP = '1.28.0'; // igual que package.json (preparar-web.js lo comprueba)
 const ETIQUETAS = ['Conducta', 'Escuela', 'Salud', 'Emocional', 'Familia', 'Idioma', 'Convivencia', 'Logro', 'Ocio', 'Documentación'];
 const ANIMOS = {
   1: { face: '😢', txt: 'Muy mal' },
@@ -505,6 +505,7 @@ function vInicio() {
     <div><h1>Hola${nombre}</h1><p class="muted" style="margin:4px 0 0">${(f => f[0].toUpperCase() + f.slice(1))(fmtFecha(hoy, true))}${D.ajustes.centro ? ' · <strong class="centro-txt">' + esc(D.ajustes.centro) + '</strong>' : ''}</p></div>
     <div class="actions">
       <button class="btn" data-action="nuevoRecordatorio">+ Recordatorio</button>
+      <button class="btn" data-action="puntual">💊 Medicación puntual</button>
       <button class="btn primary" data-action="notaRapida">+ Nota rápida</button>
     </div>
   </div>
@@ -1457,6 +1458,72 @@ function marcarToma(f, t, prog, estado, motivo = '') {
   if (estado) D.tomas.push({ id, fecha: f, tratId: t.id, ninoId: t.ninoId, prog, hora: new Date().toTimeString().slice(0, 5), estado, ...(motivo ? { motivo } : {}) });
 }
 
+// ---- Medicación puntual: una toma suelta sin tratamiento (un paracetamol por fiebre, etc.) ----
+// Se guarda en D.tomas con tratId 'puntual' y los datos del medicamento en la propia toma.
+const MEDS_COMUNES = ['Paracetamol', 'Ibuprofeno', 'Dalsy (ibuprofeno jarabe)', 'Apiretal (paracetamol jarabe)', 'Antihistamínico', 'Suero oral', 'Pomada', 'Colirio'];
+const MOTIVOS_PUNTUAL = ['Fiebre', 'Dolor de cabeza', 'Dolor de barriga', 'Dolor de muelas', 'Dolor de garganta', 'Golpe / dolor muscular', 'Tos', 'Mocos / congestión', 'Alergia / picor', 'Vómitos / diarrea'];
+const puntualesDe = (ninoId, desde, hasta) => D.tomas.filter(x => x.tratId === 'puntual' && (!ninoId || x.ninoId === ninoId) && (!desde || x.fecha >= desde) && (!hasta || x.fecha <= hasta))
+  .sort((a, b) => (b.fecha + b.hora).localeCompare(a.fecha + a.hora));
+const textoPuntual = x => [x.med, x.dosis].filter(Boolean).join(' ');
+function abrirPuntual(ninoId, fecha = hoyISO()) {
+  const activos = D.ninos.filter(n => !n.baja).sort(porCama);
+  const usados = [...new Set(D.tomas.filter(x => x.tratId === 'puntual').map(x => x.med).filter(Boolean))];
+  const meds = [...new Set([...usados, ...MEDS_COMUNES])];
+  const dosisDe = med => [...new Set(D.tomas.filter(x => x.tratId === 'puntual' && x.med === med && x.dosis).map(x => x.dosis))];
+  modal({
+    titulo: '💊 Medicación puntual', ok: 'Apuntar',
+    cuerpo: `<p class="muted" style="margin-top:0">Para una toma suelta (un paracetamol por fiebre, por ejemplo). Si va a tomarlo varios días, mejor «+ Tratamiento» en su ficha.</p>
+      <div class="field"><label>Niño</label><select name="nino" required><option value="">Elige…</option>${activos.map(n => `<option value="${n.id}" ${n.id === ninoId ? 'selected' : ''}>${esc((n.ubicacion ? n.ubicacion + ' · ' : '') + nombreNino(n))}</option>`).join('')}</select></div>
+      <div id="punt-alergia" class="aviso-alergia hidden"></div>
+      <div class="grid2"><div class="field"><label>Medicamento</label><input name="med" list="punt-meds" placeholder="Paracetamol" autocomplete="off" required>
+        <datalist id="punt-meds">${meds.map(m => `<option value="${esc(m)}">`).join('')}</datalist></div>
+      <div class="field"><label>Dosis</label><input name="dosis" list="punt-dosis" placeholder="250 mg · 5 ml · 1 comprimido" autocomplete="off"><datalist id="punt-dosis"></datalist></div></div>
+      <div class="grid2"><div class="field"><label>Hora</label><input type="time" name="hora" value="${new Date().toTimeString().slice(0, 5)}" required></div>
+      <div class="field"><label>Motivo</label><input name="motivo" list="punt-motivos" placeholder="Fiebre 38,2 °C" autocomplete="off">
+        <datalist id="punt-motivos">${MOTIVOS_PUNTUAL.map(m => `<option value="${m}">`).join('')}</datalist></div></div>
+      <div class="field"><label>Nota (opcional)</label><input name="nota" placeholder="Autorizado por… · Se avisa al turno de noche…"></div>
+      <div id="punt-hoy" class="muted tiny"></div>`,
+    alAbrir: dlg => {
+      const el = dlg.querySelector('form').elements;
+      const pintar = () => {
+        const n = nino(el.nino.value), al = dlg.querySelector('#punt-alergia');
+        al.classList.toggle('hidden', !n?.alergias); al.textContent = n?.alergias ? `⚠ Alergias: ${n.alergias}` : '';
+        const hoyN = n ? puntualesDe(n.id, fecha, fecha) : [];
+        dlg.querySelector('#punt-hoy').innerHTML = hoyN.length ? `Hoy ya se le ha dado: ${hoyN.map(x => `<strong>${esc(textoPuntual(x))}</strong> a las ${esc(x.hora)}`).join(' · ')}` : '';
+      };
+      el.nino.addEventListener('change', pintar);
+      el.med.addEventListener('input', () => { dlg.querySelector('#punt-dosis').innerHTML = dosisDe(el.med.value.trim()).map(d => `<option value="${esc(d)}">`).join(''); });
+      pintar();
+      setTimeout(() => (ninoId ? el.med : el.nino).focus(), 50);
+    },
+    alAceptar: dlg => {
+      const el = dlg.querySelector('form').elements, n = nino(el.nino.value);
+      if (!n) { toast('Elige el niño'); return false; }
+      if (!el.med.value.trim()) { toast('Escribe el medicamento'); return false; }
+      const x = { id: `${fecha}|puntual|${uid()}`, fecha, tratId: 'puntual', ninoId: n.id, prog: '', hora: el.hora.value, estado: 'si',
+        med: el.med.value.trim(), dosis: el.dosis.value.trim() };
+      for (const k of ['motivo', 'nota']) if (el[k].value.trim()) x[k] = el[k].value.trim();
+      D.tomas.push(x); guardar(); renderQuieto();
+      toast(`💊 Apuntado: ${textoPuntual(x)} a ${nombreNino(n)} (${x.hora})`);
+    },
+  });
+}
+function filaPuntual(x, conNino) {
+  const n = nino(x.ninoId);
+  return `<div class="med-fila si">${conNino && n ? (n.foto ? `<img class="med-foto" src="${esc(srcCara(n))}" alt="">` : avatar(n, 'sm')) : ''}
+    <div class="med-quien">${conNino && n ? `${n.ubicacion ? `<b>🛏 ${esc(n.ubicacion)}</b> ` : ''}<a href="#" data-action="abrirNino" data-id="${n.id}" data-tab="ficha">${esc(nombreNino(n))}</a>` : ''}
+      <div class="med-que">💊 ${esc(textoPuntual(x))}${x.motivo ? ` <span class="muted">· ${esc(x.motivo)}</span>` : ''}${x.nota ? ` <span class="muted">· ${esc(x.nota)}</span>` : ''}</div></div>
+    <div class="med-estado"><span class="chip teal">✓ ${conNino ? '' : esc(x.fecha === hoyISO() ? 'hoy' : fmtNum(x.fecha)) + ' · '}${esc(x.hora)}</span></div>
+    <div class="med-acc"><button class="btn small" data-action="tomaPrecisaBorrar" data-id="${esc(x.id)}" title="Borrar">🗑</button></div>
+  </div>`;
+}
+function bloquePuntualesDia(f, lista) {
+  const ids = new Set(lista.map(n => n.id));
+  const l = puntualesDe('', f, f).filter(x => ids.has(x.ninoId)).reverse();
+  return `<div class="card med-grupo"><div class="card-title"><h2>💊 Medicación puntual</h2><button class="btn small primary" data-action="puntual">+ Apuntar</button></div>
+    ${l.length ? l.map(x => filaPuntual(x, true)).join('') : `<div class="empty">Nada ${f === hoyISO() ? 'hoy' : 'ese día'}. Para un paracetamol suelto, una pomada…</div>`}</div>`;
+}
+
 // ---- Pestaña «💊 Medicación» del Recuento ----
 function filaToma({ t, n, prog, x }, f) {
   const foto = n.foto ? `<img class="med-foto" src="${esc(srcCara(n))}" alt="">` : avatar(n, 'sm');
@@ -1475,7 +1542,7 @@ function filaToma({ t, n, prog, x }, f) {
 }
 function vistaMedicacion(f, lista) {
   const prog = tomasDelDia(f, lista), prec = precisaDelDia(f, lista), c = cuentaTomas(f, lista);
-  if (!prog.length && !prec.length) return `<div class="card empty"><p style="font-size:16px">💊 Ningún niño tiene tratamiento ${f === hoyISO() ? 'hoy' : 'ese día'}.</p>
+  if (!prog.length && !prec.length) return `${bloquePuntualesDia(f, lista)}<div class="card empty"><p style="font-size:16px">💊 Ningún niño tiene tratamiento ${f === hoyISO() ? 'hoy' : 'ese día'}.</p>
     <p class="muted">Los tratamientos se añaden en la ficha de cada niño → pestaña <strong>Ficha</strong> → <strong>«+ Tratamiento»</strong>.</p></div>`;
   const horas = [...new Set(prog.map(x => x.prog))];
   const ninosCon = new Set([...prog, ...prec].map(x => x.n.id)).size;
@@ -1496,6 +1563,7 @@ function vistaMedicacion(f, lista) {
           <div class="med-que">💊 ${esc(textoTrat(t))}${t.motivo ? ` <span class="muted">· ${esc(t.motivo)}</span>` : ''}</div>
           ${hoyT.length ? `<div class="tiny">${hoyT.map(x => `<span class="chip teal">✓ ${esc(x.hora)}${x.motivo ? ' · ' + esc(x.motivo) : ''} <a href="#" data-action="tomaPrecisaBorrar" data-id="${esc(x.id)}" title="Borrar">✕</a></span>`).join(' ')}</div>` : ''}</div>
         <div class="med-acc"><button class="btn small primary" data-action="tomaPrecisa" data-t="${t.id}">+ Apuntar toma</button></div></div>`; }).join('')}</div>` : ''}
+  ${bloquePuntualesDia(f, lista)}
   <p class="muted tiny">Los tratamientos se añaden y se cambian en la ficha de cada niño (pestaña Ficha). Si avisos está activado en Ajustes, avisa a la hora de cada toma.</p>`;
 }
 
@@ -1542,9 +1610,11 @@ function tarjetaTratamientos(n) {
       ${fin ? '' : `<button class="btn small" title="Poner hoy como último día" data-action="terminarTrat" data-id="${t.id}">Terminar</button>`}
       <button class="icon-btn" title="Borrar" data-action="borrarTrat" data-id="${t.id}">🗑</button></div>
   </div>`;
-  return `<div class="card"><div class="card-title"><h2>💊 Tratamientos</h2><button class="btn small primary" data-action="nuevoTrat" data-id="${n.id}">+ Tratamiento</button></div>
+  const punt = puntualesDe(n.id);
+  return `<div class="card"><div class="card-title"><h2>💊 Tratamientos</h2><div class="row" style="gap:6px"><button class="btn small" data-action="puntual" data-id="${n.id}" title="Una toma suelta: un paracetamol, una pomada…">+ Puntual</button><button class="btn small primary" data-action="nuevoTrat" data-id="${n.id}">+ Tratamiento</button></div></div>
     ${activos.length ? activos.map(t => item(t)).join('') : '<div class="empty">Sin tratamientos en curso.</div>'}
     ${acabados.length ? `<details style="margin-top:8px"><summary class="muted tiny" style="cursor:pointer">Tratamientos terminados (${acabados.length})</summary>${acabados.map(t => item(t, true)).join('')}</details>` : ''}
+    ${punt.length ? `<div class="section-label" style="margin-top:12px">Medicación puntual</div>${punt.slice(0, 5).map(x => filaPuntual(x, false)).join('')}${punt.length > 5 ? `<details><summary class="muted tiny" style="cursor:pointer">Ver todas (${punt.length})</summary>${punt.slice(5).map(x => filaPuntual(x, false)).join('')}</details>` : ''}` : ''}
   </div>`;
 }
 
@@ -1594,7 +1664,9 @@ function abrirFormTrat(n, t) {
 // ---- Para el informe PDF ----
 function htmlTratInforme(n, op) {
   const trats = tratamientosDe(n.id).filter(t => (!t.desde || t.desde <= op.hasta) && (!t.hasta || t.hasta >= op.desde));
-  if (!trats.length) return '<h2>Tratamientos</h2><p>Sin tratamientos en este periodo.</p>';
+  const punt = puntualesDe(n.id, op.desde, op.hasta).reverse();
+  const htmlPunt = punt.length ? `<h2>Medicación puntual</h2><table>${punt.map(x => `<tr><th>${fmtNum(x.fecha)} ${esc(x.hora)}</th><td>${esc(textoPuntual(x))}${x.motivo ? ' · ' + esc(x.motivo) : ''}${x.nota ? ' · ' + esc(x.nota) : ''}</td></tr>`).join('')}</table>` : '';
+  if (!trats.length) return '<h2>Tratamientos</h2><p>Sin tratamientos en este periodo.</p>' + htmlPunt;
   const filas = trats.map(t => {
     let tot = 0, dadas = 0; const noT = [];
     if (!t.precisa) for (let f = [op.desde, t.desde || op.desde].sort()[1]; f <= op.hasta && f <= hoyISO() && (!t.hasta || f <= t.hasta); f = addDays(f, 1))
@@ -1603,7 +1675,7 @@ function htmlTratInforme(n, op) {
     return `<tr><th>${esc(textoTrat(t))}${t.motivo ? `<br><span style="font-weight:400">${esc(t.motivo)}</span>` : ''}</th><td>${esc(textoPauta(t))}${t.pautado ? `<br>Pautado por: ${esc(t.pautado)}` : ''}${t.nota ? `<br>${esc(t.nota)}` : ''}
       <br><b>${t.precisa ? `${prec} tomas en el periodo` : `${dadas} de ${tot} tomas dadas`}</b>${noT.length ? `<br><span style="color:#c9533d">No tomadas: ${esc(noT.join(' · '))}</span>` : ''}</td></tr>`;
   }).join('');
-  return `<h2>Tratamientos</h2><table>${filas}</table>`;
+  return `<h2>Tratamientos</h2><table>${filas}</table>` + htmlPunt;
 }
 
 // ======================= Pictogramas (ARASAAC) para comunicarse =======================
@@ -2255,6 +2327,7 @@ function vAyuda() {
       <li>En la ficha del niño (pestaña <strong>Ficha</strong>), en <strong>«💊 Tratamientos»</strong>, pulsa <strong>«+ Tratamiento»</strong>.</li>
       <li>Escribe el medicamento, la dosis y las <strong>horas de las tomas</strong> (los botones ☕ 🍲 🍽️ ponen la hora de las comidas). Si solo se da cuando hace falta (fiebre, dolor…), marca <strong>«Si precisa»</strong>.</li>
       <li>Pon desde qué día y, si tiene fin, hasta qué día. Al pasar esa fecha deja de salir solo.</li></ol>
+      <p><strong>💊 Medicación puntual</strong> (una toma suelta: un paracetamol por fiebre, una pomada…): botón <strong>«💊 Medicación puntual»</strong> en Inicio, <strong>«+ Apuntar»</strong> en Recuento → Medicación o <strong>«+ Puntual»</strong> en la ficha. Eliges niño, medicamento, dosis, hora y motivo; avisa de sus alergias y de lo que ya se le ha dado hoy. Sale en su ficha y en el informe.</p>
       <ul><li><strong>Dar las tomas:</strong> en <strong>Recuento → 💊 Medicación</strong> salen las tomas del día agrupadas por hora, con la foto, la cama y las alergias. Pulsa <strong>«✓ Dada»</strong> al darla o <strong>«✗ No»</strong> si no se ha tomado (y el motivo). ↺ deshace.</li>
       <li>Las tomas pasadas sin apuntar salen en rojo, aquí y en <strong>Inicio → «💊 Medicación hoy»</strong>, donde ves también la próxima toma y quién tiene tratamiento.</li>
       <li>En los de «si precisa», pulsa <strong>«+ Apuntar toma»</strong> cada vez que se dé, con la hora y el porqué (ej.: fiebre 38,2 °C).</li>
@@ -2815,7 +2888,7 @@ function abrirInforme(n) {
       <div class="section-label">Incluir</div>
       <label class="check"><input type="checkbox" name="datos" checked> Datos de ingreso y de salud</label>
       <label class="check"><input type="checkbox" name="aband" ${(n.abandonos || []).length ? 'checked' : ''}> Abandonos</label>
-      <label class="check"><input type="checkbox" name="trat" ${tratamientosDe(n.id).length ? 'checked' : ''}> Tratamientos y tomas de medicación</label>
+      <label class="check"><input type="checkbox" name="trat" ${tratamientosDe(n.id).length || puntualesDe(n.id).length ? 'checked' : ''}> Tratamientos, tomas y medicación puntual</label>
       <label class="check"><input type="checkbox" name="objetivos" checked> Objetivos y progreso</label>
       <label class="check"><input type="checkbox" name="animo" checked> Gráfico del estado de ánimo</label>
       <label class="check"><input type="checkbox" name="notas" checked> Notas del diario</label>
@@ -2982,6 +3055,7 @@ const ACCIONES = {
       alAceptar: dlg => { marcarToma(S.recFecha, t, d.p, 'no', dlg.querySelector('[name=motivo]').value.trim()); guardar(); renderQuieto(); },
     });
   },
+  puntual: d => abrirPuntual(d.id || (S.view === 'nino' ? S.childId : ''), S.view === 'recuento' && S.recFecha ? S.recFecha : hoyISO()),
   tomaPrecisa: d => {
     const t = D.tratamientos.find(x => x.id === d.t), n = nino(t.ninoId), f = S.recFecha;
     modal({

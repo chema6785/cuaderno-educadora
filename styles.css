@@ -613,3 +613,7 @@ img.avatar, .med-foto, .rec-foto img, .cara img { object-position: 50% 22%; }
 .ab-fila .tiny { margin-top: 3px; }
 .ab-acc { display: flex; gap: 4px; flex: none; }
 .ab-inicio { border-left: 4px solid var(--coral); }
+
+/* Medicación puntual */
+.aviso-alergia { background: #fdf0ec; color: var(--coral); border: 1px solid #f1c3b6; border-radius: 8px; padding: 8px 12px; font-weight: 600; margin-bottom: 10px; }
+@media (max-width: 600px) { .view-head .actions { flex-wrap: wrap; } .view-head .actions .btn { flex: 1 1 auto; } }
