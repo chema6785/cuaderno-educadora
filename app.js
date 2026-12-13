@@ -2,7 +2,7 @@
 /* Cuaderno Educadora — interfaz. Todo el estado vive en `D` y se guarda cifrado vía window.api. */
 
 // ======================= Constantes =======================
-const VERSION_APP = '1.23.0'; // igual que package.json (preparar-web.js lo comprueba)
+const VERSION_APP = '1.24.0'; // igual que package.json (preparar-web.js lo comprueba)
 const ETIQUETAS = ['Conducta', 'Escuela', 'Salud', 'Emocional', 'Familia', 'Idioma', 'Convivencia', 'Logro', 'Ocio', 'Documentación'];
 const ANIMOS = {
   1: { face: '😢', txt: 'Muy mal' },
@@ -21,7 +21,7 @@ const COLORES = ['#1f6f6b', '#c9533d', '#7a5aa6', '#c88a1e', '#2f6fa3', '#4c8a3f
 
 // ======================= Estado =======================
 let D = null;                 // datos descifrados
-const S = { view: 'inicio', childId: null, tab: 'diario', filtroNinos: 'activos', ordenNinos: 'nombre', busqueda: '', filtroEtiqueta: '', verHechos: false };
+const S = { view: 'inicio', childId: null, tab: 'ficha', filtroNinos: 'activos', ordenNinos: 'nombre', busqueda: '', filtroEtiqueta: '', verHechos: false };
 
 // ======================= Utilidades =======================
 const $ = s => document.querySelector(s);
@@ -431,7 +431,7 @@ document.addEventListener('click', e => {
   if (a && ACCIONES[a.dataset.action]) { if (a.tagName === 'A') e.preventDefault(); ACCIONES[a.dataset.action](a.dataset, a, e); }
 });
 
-function irANino(id, tab = 'diario') { S.view = 'nino'; S.childId = id; S.tab = tab; S.filtroEtiqueta = ''; render(); }
+function irANino(id, tab = 'ficha') { S.view = 'nino'; S.childId = id; S.tab = tab; S.filtroEtiqueta = ''; render(); }
 
 // Repinta sin mover la pantalla (para listas largas como las tomas)
 function renderQuieto() {
@@ -650,7 +650,7 @@ function montarNinos() {
 function vNino() {
   const n = nino(S.childId);
   if (!n) { S.view = 'ninos'; return vNinos(); }
-  const tabs = [['diario', 'Diario'], ['animo', 'Ánimo'], ['objetivos', 'Objetivos'], ['ficha', 'Ficha'], ['agenda', 'Recordatorios']];
+  const tabs = [['ficha', 'Ficha'], ['diario', 'Diario'], ['animo', 'Ánimo'], ['objetivos', 'Objetivos'], ['agenda', 'Recordatorios']];
   const chips = [
     edad(n) && `<span class="chip">${esc(edad(n))}</span>`,
     n.ubicacion && `<span class="chip teal" title="Cama">🛏 ${esc(textoCama(n.ubicacion))}</span>`,
