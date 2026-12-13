@@ -597,3 +597,9 @@ img.avatar, .med-foto, .rec-foto img, .cara img { object-position: 50% 22%; }
 .enc-vista:active { cursor: grabbing; }
 .enc-vista img { position: absolute; max-width: none; user-select: none; -webkit-user-drag: none; pointer-events: none; }
 .enc-controles { flex: 1; min-width: 200px; }
+
+/* Pasar de un niño a otro desde la ficha */
+.nino-nav { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-bottom: 14px; }
+.nino-nav .back { margin-bottom: 0; }
+.nino-pasar { display: flex; align-items: center; gap: 8px; }
+.nino-pasar .btn[disabled] { opacity: .4; cursor: default; }

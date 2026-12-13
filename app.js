@@ -2,7 +2,7 @@
 /* Cuaderno Educadora — interfaz. Todo el estado vive en `D` y se guarda cifrado vía window.api. */
 
 // ======================= Constantes =======================
-const VERSION_APP = '1.22.1'; // igual que package.json (preparar-web.js lo comprueba)
+const VERSION_APP = '1.23.0'; // igual que package.json (preparar-web.js lo comprueba)
 const ETIQUETAS = ['Conducta', 'Escuela', 'Salud', 'Emocional', 'Familia', 'Idioma', 'Convivencia', 'Logro', 'Ocio', 'Documentación'];
 const ANIMOS = {
   1: { face: '😢', txt: 'Muy mal' },
@@ -408,6 +408,14 @@ async function bloquear() {
 
 // Bloqueo automático por inactividad
 let ultimoMov = Date.now();
+// En la ficha de un niño, las flechas ← → del teclado pasan al anterior / siguiente
+window.addEventListener('keydown', e => {
+  if (S.view !== 'nino' || !D || $('#modal').open || e.altKey || e.ctrlKey || e.metaKey || !['ArrowLeft', 'ArrowRight'].includes(e.key)) return;
+  if (e.target.closest?.('input, textarea, select, [contenteditable]')) return;
+  const n = nino(S.childId); if (!n) return;
+  const x = vecinosNino(n)[e.key === 'ArrowLeft' ? 'ant' : 'sig'];
+  if (x) { e.preventDefault(); irANino(x.id, S.tab); }
+});
 ['mousemove', 'keydown', 'mousedown', 'wheel'].forEach(ev => window.addEventListener(ev, () => { ultimoMov = Date.now(); }, { passive: true }));
 setInterval(() => {
   if (!D) return;
@@ -567,13 +575,25 @@ function vNinos() {
   <div id="kids" class="kids"></div>`;
 }
 
+// La lista de niños tal como se ve en «Niños» (filtro, búsqueda y orden)
+function listaNinos() {
+  const q = (S.busqueda || '').toLowerCase();
+  return D.ninos
+    .filter(n => S.filtroNinos === 'todos' || (S.filtroNinos === 'baja' ? n.baja : !n.baja))
+    .filter(n => !q || [n.nombre, n.codigo, n.pais, n.lugarNacimiento, n.ubicacion, n.idiomas].join(' ').toLowerCase().includes(q))
+    .sort(S.ordenNinos !== 'nombre' ? porCama : (a, b) => nombreNino(a).localeCompare(nombreNino(b), 'es'));
+}
+// Anterior / siguiente desde la ficha, en el mismo orden que la lista
+function vecinosNino(n) {
+  let lista = listaNinos();
+  if (!lista.includes(n)) lista = D.ninos.filter(x => !!x.baja === !!n.baja).sort(S.ordenNinos !== 'nombre' ? porCama : (a, b) => nombreNino(a).localeCompare(nombreNino(b), 'es'));
+  const i = lista.indexOf(n);
+  return { ant: lista[i - 1], sig: lista[i + 1], pos: i + 1, total: lista.length };
+}
+
 function montarNinos() {
   const pintar = () => {
-    const q = S.busqueda.toLowerCase();
-    const lista = D.ninos
-      .filter(n => S.filtroNinos === 'todos' || (S.filtroNinos === 'baja' ? n.baja : !n.baja))
-      .filter(n => !q || [n.nombre, n.codigo, n.pais, n.lugarNacimiento, n.ubicacion, n.idiomas].join(' ').toLowerCase().includes(q))
-      .sort(S.ordenNinos !== 'nombre' ? porCama : (a, b) => nombreNino(a).localeCompare(nombreNino(b), 'es'));
+    const lista = listaNinos();
     const tarjeta = n => `
       <div class="kid ${n.baja ? 'baja' : ''}" data-action="abrirNino" data-id="${n.id}">
         ${avatar(n)}
@@ -643,8 +663,14 @@ function vNino() {
     (c => c && `<span class="chip teal" title="Tratamientos en curso">💊 ${c} ${c === 1 ? 'tratamiento' : 'tratamientos'}</span>`)(tratamientosDe(n.id).filter(t => tratActivo(t, hoyISO())).length),
     n.baja && `<span class="chip coral">Salió el ${fmtFecha(n.fechaBaja)}</span>`,
   ].filter(Boolean).join('');
+  const v = vecinosNino(n);
+  const flecha = (x, d, txt) => x ? `<button class="btn small" data-action="abrirNino" data-id="${x.id}" data-tab="${S.tab}" title="${esc(nombreNino(x))}${x.ubicacion ? ' · ' + esc(textoCama(x.ubicacion)) : ''}">${txt}</button>`
+    : `<button class="btn small" disabled>${txt}</button>`;
   return `
-  <button class="back" data-nav="ninos">← Todos los niños</button>
+  <div class="nino-nav">
+    <button class="back" data-nav="ninos">← Todos los niños</button>
+    ${v.total > 1 ? `<div class="nino-pasar">${flecha(v.ant, -1, '‹ Anterior')}<span class="muted tiny">${v.pos} de ${v.total}</span>${flecha(v.sig, 1, 'Siguiente ›')}</div>` : ''}
+  </div>
   <div class="kid-head">
     ${avatar(n, 'lg')}
     <div class="titles">
