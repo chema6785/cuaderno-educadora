@@ -2,7 +2,7 @@
 /* Cuaderno Educadora — interfaz. Todo el estado vive en `D` y se guarda cifrado vía window.api. */
 
 // ======================= Constantes =======================
-const VERSION_APP = '1.38.1'; // igual que package.json (preparar-web.js lo comprueba)
+const VERSION_APP = '1.38.2'; // igual que package.json (preparar-web.js lo comprueba)
 const ETIQUETAS = ['Conducta', 'Escuela', 'Salud', 'Emocional', 'Familia', 'Idioma', 'Convivencia', 'Logro', 'Ocio', 'Documentación'];
 const ANIMOS = {
   1: { face: '😢', txt: 'Muy mal' },
@@ -2351,10 +2351,11 @@ function textoParte(f, horas, notas = {}) {
   const cent = (D.ajustes.centro || '').trim();
   const cab = !cent ? 'CENTRO' : /^centro\b/i.test(cent) ? cent.toUpperCase() : 'CENTRO ' + cent.toUpperCase();
   const lineas = HORAS_PARTE.flatMap(h => { const v = horas[h], nota = (notas[h] || '').trim();
-    return [v === undefined || v === '' ? `${h}:` : `${h}: ${v} menores`, ...(nota ? nota.split(/\r?\n/) : [])]; });
+    // Como el parte real: una línea en blanco antes de cada hora
+    return ['', v === undefined || v === '' ? `${h}:` : `${h}: ${v} menores`, ...(nota ? nota.split(/\r?\n/) : [])]; });
   const ab = cuentaCentro().ab.map(n => abandonoAbierto(n)).map(a => ({ a, n: D.ninos.find(x => (x.abandonos || []).includes(a)) }))
     .sort((x, y) => (x.a.fecha + x.a.hora).localeCompare(y.a.fecha + y.a.hora));
-  return [cab, fmtNum(f), ...lineas, `ABANDONOS: ${ab.length}`,
+  return [cab, fmtNum(f), ...lineas, '', `ABANDONOS: ${ab.length}`,
     ...ab.map(({ a, n }, i) => `${i + 1}. ${nombreNino(n)}${n.ubicacion ? ` (${n.ubicacion})` : ''} desde el ${fmtNum(a.fecha)}${a.hora ? ` a las ${a.hora}` : ''}`)].join('\n');
 }
 function abrirParteTeams() {
