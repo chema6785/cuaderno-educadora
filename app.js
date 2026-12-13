@@ -2,6 +2,7 @@
 /* Cuaderno Educadora — interfaz. Todo el estado vive en `D` y se guarda cifrado vía window.api. */
 
 // ======================= Constantes =======================
+const VERSION_APP = '1.22.1'; // igual que package.json (preparar-web.js lo comprueba)
 const ETIQUETAS = ['Conducta', 'Escuela', 'Salud', 'Emocional', 'Familia', 'Idioma', 'Convivencia', 'Logro', 'Ocio', 'Documentación'];
 const ANIMOS = {
   1: { face: '😢', txt: 'Muy mal' },
@@ -2238,7 +2239,8 @@ function vAjustes() {
       <li>Pasa el archivo <code>.enc</code> al otro aparato (por cable USB, por ejemplo).</li>
       <li>En el otro aparato, pulsa <strong>«Abrir una copia…»</strong> y elige <strong>«Combinar»</strong>: se añade lo nuevo y se queda lo más reciente de cada ficha y nota, sin perder nada.</li>
     </ol>
-  </div>`;
+  </div>
+  <p class="muted tiny" style="text-align:center;margin:18px 0 6px">Cuaderno Educadora · versión ${VERSION_APP}${window.api.esWeb ? ' (web)' : ' (programa del ordenador)'}</p>`;
 }
 
 document.addEventListener('change', e => {
