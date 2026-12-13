@@ -652,3 +652,12 @@ img.avatar, .med-foto, .rec-foto img, .cara img { object-position: 50% 22%; }
 .pres.clic { cursor: pointer; }
 .pres.clic:hover { border-color: var(--teal); }
 @media (max-width: 900px) { .presencia { grid-template-columns: repeat(2, 1fr); gap: 10px; } .pres { padding: 12px; } .pres b { font-size: 22px; } }
+
+/* Parte de recuento para Teams */
+.parte-info { background: #eef6f4; border-radius: 8px; padding: 8px 12px; margin-bottom: 10px; font-size: 14px; }
+.parte-horas { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; }
+.parte-h { display: flex; flex-direction: column; gap: 3px; font-size: 12.5px; color: var(--muted); }
+.parte-h input { text-align: center; font-size: 16px; padding: 8px 4px; }
+.parte-h.ahora span { color: var(--teal-dark); font-weight: 700; }
+.parte-h.ahora input { border-color: var(--teal); background: #f2faf8; }
+@media (max-width: 600px) { .parte-horas { grid-template-columns: repeat(3, 1fr); } }

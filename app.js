@@ -2,7 +2,7 @@
 /* Cuaderno Educadora — interfaz. Todo el estado vive en `D` y se guarda cifrado vía window.api. */
 
 // ======================= Constantes =======================
-const VERSION_APP = '1.32.0'; // igual que package.json (preparar-web.js lo comprueba)
+const VERSION_APP = '1.33.0'; // igual que package.json (preparar-web.js lo comprueba)
 const ETIQUETAS = ['Conducta', 'Escuela', 'Salud', 'Emocional', 'Familia', 'Idioma', 'Convivencia', 'Logro', 'Ocio', 'Documentación'];
 const ANIMOS = {
   1: { face: '😢', txt: 'Muy mal' },
@@ -158,7 +158,7 @@ function toast(msg, ms = 2200) {
 // ======================= Sincronización =======================
 // Cada ficha, nota y recordatorio lleva `mod` (cuándo cambió por última vez) y los borrados se
 // apuntan en D.borrados. Así, al pasar una copia entre PC y móvil, se pueden combinar sin perder nada.
-const COLECCIONES = ['ninos', 'notas', 'recordatorios', 'registros', 'tratamientos', 'tomas', 'salidas'];
+const COLECCIONES = ['ninos', 'notas', 'recordatorios', 'registros', 'tratamientos', 'tomas', 'salidas', 'partes'];
 let huellas = new Map();
 const huella = o => { const { mod, ...r } = o; return JSON.stringify(r); };
 function tomarHuellas() {
@@ -394,10 +394,11 @@ function entrarEnApp() {
 }
 
 function normalizar() {
-  D.ninos ||= []; D.notas ||= []; D.recordatorios ||= []; D.borrados ||= []; D.registros ||= []; D.tratamientos ||= []; D.tomas ||= []; D.salidas ||= [];
+  D.ninos ||= []; D.notas ||= []; D.recordatorios ||= []; D.borrados ||= []; D.registros ||= []; D.tratamientos ||= []; D.tomas ||= []; D.salidas ||= []; D.partes ||= [];
   // El recuento diario se guarda 120 días (para que el archivo no crezca sin fin)
   const limiteRec = addDays(hoyISO(), -120);
   D.registros = D.registros.filter(r => r.fecha >= limiteRec);
+  D.partes = D.partes.filter(p => p.fecha >= limiteRec);
   // Las tomas de medicación se guardan más tiempo (un año y poco)
   D.tomas = D.tomas.filter(x => x.fecha >= addDays(hoyISO(), -400));
   D.salidas = D.salidas.filter(x => !x.vuelta || x.fecha >= addDays(hoyISO(), -400));
@@ -506,6 +507,7 @@ function vInicio() {
     <div><h1>Hola${nombre}</h1><p class="muted" style="margin:4px 0 0">${(f => f[0].toUpperCase() + f.slice(1))(fmtFecha(hoy, true))}${D.ajustes.centro ? ' · <strong class="centro-txt">' + esc(D.ajustes.centro) + '</strong>' : ''}</p></div>
     <div class="actions">
       <button class="btn" data-action="nuevoRecordatorio">+ Recordatorio</button>
+      <button class="btn" data-action="parteTeams">📋 Parte Teams</button>
       <button class="btn" data-action="salidaRapida">🚶 Salida</button>
       <button class="btn" data-action="abandonoRapido">🏃 Abandono</button>
       <button class="btn" data-action="puntual">💊 Medicación puntual</button>
@@ -2111,6 +2113,74 @@ function abrirPasarCompanera() {
   });
 }
 
+// ======================= Parte de recuento por horas para Teams =======================
+// «CENTRO … / fecha / 07:00: 113 menores / … / ABANDONOS: n / 1. Nombre desde el … a las …»
+// Los números de cada hora se guardan en D.partes (uno por día) para ir completándolo durante el turno.
+const HORAS_PARTE = ['07:00', '09:30', '12:30', '15:00', '17:00', '20:00', '22:00', '23:00', '03:00', '05:00'];
+const minHP = h => { const [a, b] = h.split(':').map(Number); return (a < 7 ? a + 24 : a) * 60 + b; };
+function diaParte(ahora = new Date()) { // de 07:00 a 06:59 del día siguiente es el mismo parte
+  const d = new Date(ahora); if (d.getHours() < 7) d.setDate(d.getDate() - 1);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+function horaParteActual(ahora = new Date()) {
+  const m = minHP(ahora.toTimeString().slice(0, 5));
+  return HORAS_PARTE.reduce((x, h) => Math.abs(minHP(h) - m) < Math.abs(minHP(x) - m) ? h : x); // la más cercana
+}
+const parteDe = f => D.partes.find(p => p.fecha === f);
+function cuentaCentro() {
+  const act = D.ninos.filter(n => !n.baja);
+  const ab = act.filter(n => abandonoAbierto(n));
+  return { dentro: act.length - ab.length, salida: act.filter(n => !abandonoAbierto(n) && salidaAbierta(n)).length, ab };
+}
+function textoParte(f, horas) {
+  const cent = (D.ajustes.centro || '').trim();
+  const cab = !cent ? 'CENTRO' : /^centro\b/i.test(cent) ? cent.toUpperCase() : 'CENTRO ' + cent.toUpperCase();
+  let primera = true;
+  const lineas = HORAS_PARTE.map(h => { const v = horas[h]; if (v === undefined || v === '') return `${h}:`; const t = `${h}: ${v}${primera ? ' menores' : ''}`; primera = false; return t; });
+  const ab = cuentaCentro().ab.map(n => abandonoAbierto(n)).map(a => ({ a, n: D.ninos.find(x => (x.abandonos || []).includes(a)) }))
+    .sort((x, y) => (x.a.fecha + x.a.hora).localeCompare(y.a.fecha + y.a.hora));
+  return [cab, fmtNum(f), ...lineas, `ABANDONOS: ${ab.length}`,
+    ...ab.map(({ a, n }, i) => `${i + 1}. ${nombreNino(n)} desde el ${fmtNum(a.fecha)}${a.hora ? ` a las ${a.hora}` : ''}`)].join('\n');
+}
+function abrirParteTeams() {
+  const f = diaParte(), actual = f === diaParte() ? horaParteActual() : '';
+  let p = parteDe(f);
+  if (!p) { p = { id: 'parte|' + f, fecha: f, horas: {} }; D.partes.push(p); }
+  const c = cuentaCentro();
+  const puedeCompartir = !!navigator.share;
+  modal({
+    titulo: '📋 Parte de recuento para Teams', ok: '📋 Copiar texto',
+    cuerpo: `<p class="muted" style="margin-top:0">Apunta cuántos menores hay en cada hora; se queda guardado y vas completándolo durante el día. Los abandonos salen solos de la app.</p>
+      <div class="parte-info">En la app ahora: <strong>${c.dentro}</strong> en el centro${c.salida ? ` (de ellos ${c.salida} de salida)` : ''} · <strong>${c.ab.length}</strong> en abandono</div>
+      <div class="parte-horas">${HORAS_PARTE.map(h => `<label class="parte-h ${h === actual ? 'ahora' : ''}"><span>${h}${h === actual ? ' · ahora' : ''}</span>
+        <input type="number" inputmode="numeric" min="0" data-h="${h}" value="${esc(p.horas[h] ?? '')}" placeholder="—"></label>`).join('')}</div>
+      ${actual ? `<div class="row" style="margin:8px 0 12px"><button type="button" class="btn small" id="parte-rellenar">Poner ${c.dentro} a las ${actual}</button>
+        ${HORAS_PARTE.some(h => p.horas[h] !== undefined && p.horas[h] !== '') ? `<button type="button" class="btn small" id="parte-repetir">Repetir el último número</button>` : ''}</div>` : ''}
+      <textarea id="parte-txt" style="min-height:260px;font-family:inherit"></textarea>
+      <p class="muted tiny" style="margin:6px 0 0">Puedes retocar el texto antes de copiarlo.</p>
+      ${puedeCompartir ? '<div class="row" style="margin-top:12px"><button type="button" class="btn primary" id="parte-compartir">📤 Compartir</button></div>' : ''}`,
+    alAbrir: dlg => {
+      const txt = dlg.querySelector('#parte-txt');
+      const pintar = () => { txt.value = textoParte(f, p.horas); };
+      const fijar = (h, v) => { if (v === '' || v === null) delete p.horas[h]; else p.horas[h] = String(v); p.mod = new Date().toISOString(); guardar(); };
+      dlg.querySelectorAll('[data-h]').forEach(i => i.addEventListener('input', () => { fijar(i.dataset.h, i.value.trim()); pintar(); }));
+      const poner = v => { const i = dlg.querySelector(`[data-h="${actual}"]`); i.value = v; fijar(actual, v); pintar(); };
+      dlg.querySelector('#parte-rellenar')?.addEventListener('click', () => poner(c.dentro));
+      dlg.querySelector('#parte-repetir')?.addEventListener('click', () => { const ult = [...HORAS_PARTE].reverse().find(h => minHP(h) < minHP(actual) && p.horas[h]); if (ult) poner(p.horas[ult]); });
+      dlg.querySelector('#parte-compartir')?.addEventListener('click', async () => {
+        try { await navigator.share({ text: txt.value }); dlg.close(); } catch (e) { if (e.name !== 'AbortError') toast('No se ha podido compartir. Usa «Copiar texto».'); }
+      });
+      pintar();
+      setTimeout(() => dlg.querySelector(`[data-h="${actual}"]`)?.focus(), 50);
+    },
+    alAceptar: async dlg => {
+      const ok = await copiarTexto(dlg.querySelector('#parte-txt').value);
+      toast(ok ? 'Parte copiado: pégalo en Teams' : 'No se ha podido copiar; selecciónalo y cópialo a mano');
+      return ok ? undefined : false;
+    },
+  });
+}
+
 // ======================= Pegar ficha de ingreso desde Teams =======================
 // «Traslado procedente de Giralda traído por CNP» → «Giralda». Admite faltas («procendente») y corta
 // lo que va detrás del centro (traído por…, acompañado de…, el día…, a las…).
@@ -2526,6 +2596,7 @@ function vAyuda() {
       <li>En el móvil puedes activar la <strong>huella</strong> en Ajustes → Seguridad.</li>
       <li>Guarda una <strong>copia</strong> a menudo (Ajustes → «Guardar copia»), sobre todo en el móvil: si se borran los datos de Chrome, se pierde lo que hay en él.</li>
       <li>Para pasar datos entre el ordenador y el móvil: «Guardar copia» en uno → pasa el archivo → «Abrir una copia…» → <strong>Combinar</strong> en el otro.</li></ul>`)}
+  ${s('📋 Parte de recuento para Teams', `<ol><li>En Inicio, <strong>«📋 Parte Teams»</strong>.</li><li>Escribe cuántos menores hay en la hora que toca (sale marcada como «ahora»). «Repetir el último número» copia el de la hora anterior.</li><li>Los <strong>abandonos</strong> sin vuelta salen solos, con el día y la hora en que se fueron.</li><li><strong>«Copiar texto»</strong> y pégalo en Teams (en el móvil, «Compartir» → Teams).</li></ol><p class="muted">Los números se quedan guardados: en la siguiente hora abres el parte y solo añades el nuevo. El parte va de 07:00 a 05:00 del día siguiente. El nombre del centro sale de Ajustes.</p>`)}
   ${s('📤 Pasar los niños a una compañera', `<ol><li>Ajustes → Copias de seguridad → <strong>«📤 Pasar los niños a una compañera»</strong>.</li><li>Elige qué pasar (las fichas con fotos van siempre; el diario y tus notas solo si lo marcas) y pon una <strong>contraseña solo para ese archivo</strong>, distinta de la tuya.</li><li>Dale el archivo y, por otro lado, la contraseña.</li><li>Ella crea su cuaderno con su contraseña y va a Ajustes → <strong>«Abrir una copia»</strong>. Los niños se añaden a lo suyo; <strong>no se lleva tu contraseña ni tus ajustes</strong>.</li></ol><p class="muted">Son datos de menores: que coordinación lo sepa, y borra el archivo de Descargas cuando ella lo tenga.</p>`)}
   ${s('☁️ Guardar en la nube (Google Drive)', `<ol>
       <li>En <strong>Ajustes → «☁️ Guardar en la nube»</strong>, pulsa <strong>«Activar con mi cuenta de Google»</strong>, entra con tu cuenta y da permiso.</li>
@@ -3442,6 +3513,7 @@ const ACCIONES = {
   }),
   exportar: async () => { await guardarYa(); const r = await window.api.exportBackup(); if (r) toast(window.api.esWeb ? 'Copia guardada en Descargas' : 'Copia guardada'); },
   pasarCompanera: () => abrirPasarCompanera(),
+  parteTeams: () => abrirParteTeams(),
   irA: d => document.querySelector(d.sel)?.scrollIntoView({ behavior: 'smooth', block: 'start' }),
   importar: async () => {
     const file = await window.api.pickBackup(); if (!file) return;
