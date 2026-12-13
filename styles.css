@@ -638,3 +638,17 @@ img.avatar, .med-foto, .rec-foto img, .cara img { object-position: 50% 22%; }
 .sal-cab { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 6px; }
 .sal-fila { display: flex; align-items: center; gap: 8px; padding: 4px 0; }
 .rec-salida { color: var(--teal); font-size: 11px; }
+
+/* Inicio: quién está dentro / fuera */
+.presencia { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; margin-bottom: 14px; }
+.pres { background: var(--paper); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px 16px; }
+.pres b { display: block; font-size: 26px; font-weight: 650; }
+.pres span { color: var(--muted); font-size: 13px; }
+.pres.dentro { border-left: 4px solid var(--teal); }
+.pres.dentro b { color: var(--teal-dark); }
+.pres.fuera { border-left: 4px solid #8fb8d8; }
+.pres.aband { border-left: 4px solid #e8b4a6; }
+.pres.aband.hay b { color: var(--coral); }
+.pres.clic { cursor: pointer; }
+.pres.clic:hover { border-color: var(--teal); }
+@media (max-width: 900px) { .presencia { grid-template-columns: repeat(2, 1fr); gap: 10px; } .pres { padding: 12px; } .pres b { font-size: 22px; } }

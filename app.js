@@ -2,7 +2,7 @@
 /* Cuaderno Educadora — interfaz. Todo el estado vive en `D` y se guarda cifrado vía window.api. */
 
 // ======================= Constantes =======================
-const VERSION_APP = '1.30.0'; // igual que package.json (preparar-web.js lo comprueba)
+const VERSION_APP = '1.31.0'; // igual que package.json (preparar-web.js lo comprueba)
 const ETIQUETAS = ['Conducta', 'Escuela', 'Salud', 'Emocional', 'Familia', 'Idioma', 'Convivencia', 'Logro', 'Ocio', 'Documentación'];
 const ANIMOS = {
   1: { face: '😢', txt: 'Muy mal' },
@@ -522,8 +522,14 @@ function vInicio() {
       <button class="btn" data-nav="ayuda">? Ayuda</button>
     </div>
   </div>` : ''}
+  ${(() => { const ab = activos.filter(n => abandonoAbierto(n)).length, sal = activos.filter(n => !abandonoAbierto(n) && salidaAbierta(n)).length, dentro = activos.length - ab - sal;
+    return `<div class="presencia">
+      <div class="pres"><b>${activos.length}</b><span>niños activos</span></div>
+      <div class="pres dentro"><b>${dentro}</b><span>🏠 en el centro</span></div>
+      <div class="pres fuera ${sal ? 'clic' : ''}" ${sal ? 'data-action="irA" data-sel=".sal-inicio"' : ''}><b>${sal}</b><span>🚶 de salida</span></div>
+      <div class="pres aband ${ab ? 'clic hay' : ''}" ${ab ? 'data-action="irA" data-sel=".ab-inicio"' : ''}><b>${ab}</b><span>🏃 en abandono</span></div>
+    </div>`; })()}
   <div class="stats">
-    <div class="stat"><b>${activos.length}</b><span>niños activos</span></div>
     ${(cc => cc ? `<div class="stat clic" data-action="mapaCamas" title="Ver mapa de camas"><b>${cc.libres.length}</b><span>camas libres de ${cc.total}</span></div>` : '')(camasCentro())}
     <div class="stat ${atrasados.length ? 'alert' : ''}"><b>${proximos.length}</b><span>citas y tareas de la agenda (7 días)${atrasados.length ? ` · ${atrasados.length} sin hacer de días pasados` : ''}</span></div>
     <div class="stat ${docs.length ? 'alert' : ''}"><b>${docs.length}</b><span>documentos por caducar</span></div>
@@ -3436,6 +3442,7 @@ const ACCIONES = {
   }),
   exportar: async () => { await guardarYa(); const r = await window.api.exportBackup(); if (r) toast(window.api.esWeb ? 'Copia guardada en Descargas' : 'Copia guardada'); },
   pasarCompanera: () => abrirPasarCompanera(),
+  irA: d => document.querySelector(d.sel)?.scrollIntoView({ behavior: 'smooth', block: 'start' }),
   importar: async () => {
     const file = await window.api.pickBackup(); if (!file) return;
     abrirImportar(file);
