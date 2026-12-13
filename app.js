@@ -107,8 +107,9 @@ function iniciales(n) {
   return ((t[0]?.[0] || '?') + (t[1]?.[0] || '')).toUpperCase();
 }
 function colorNino(n) { let h = 0; for (const c of n.id) h = (h * 31 + c.charCodeAt(0)) >>> 0; return COLORES[h % COLORES.length]; }
+const srcCara = n => n.cara || n.foto;
 function avatar(n, cls = '') {
-  if (n.foto) return `<img class="avatar ${cls}" src="${esc(n.foto)}" alt="">`;
+  if (n.foto) return `<img class="avatar ${cls}" src="${esc(srcCara(n))}" alt="">`;
   return `<div class="avatar ${cls}" style="background:${colorNino(n)}">${esc(iniciales(n))}</div>`;
 }
 const nino = id => D.ninos.find(n => n.id === id);
@@ -565,7 +566,7 @@ function montarNinos() {
       const sinFoto = lista.filter(n => !n.foto && !n.baja);
       $('#kids').innerHTML = (sinFoto.length ? `<div class="aviso-fotos">📷 <strong>${sinFoto.length} ${sinFoto.length === 1 ? 'niño' : 'niños'} sin foto.</strong> Toca su tarjeta para añadirla.</div>` : '')
         + lista.map(n => `<div class="cara ${n.baja ? 'baja' : ''} ${n.foto ? '' : 'sin-foto'}" data-action="${n.foto ? 'abrirNino' : 'fotoNino'}" data-id="${n.id}">
-          ${n.foto ? `<img src="${esc(n.foto)}" alt="">` : `<div class="cara-ini">${esc(iniciales(n))}<span>📷 Añadir foto</span></div>`}
+          ${n.foto ? `<img src="${esc(srcCara(n))}" alt="">` : `<div class="cara-ini">${esc(iniciales(n))}<span>📷 Añadir foto</span></div>`}
           ${n.ubicacion ? `<span class="cara-cama">${esc(n.ubicacion)}</span>` : ''}
           <div class="cara-nom">${esc(nombreNino(n))}</div>
           <div class="cara-meta">${esc([edad(n), n.lugarNacimiento || n.pais].filter(Boolean).join(' · '))}</div></div>`).join('');
@@ -1308,7 +1309,7 @@ function tileRec(n, f, k) {
     const dias = u ? diasEntre(u, f) : null;
     extra = u ? `<span class="${dias >= 2 ? 'rec-alerta' : ''}">hace ${dias} d</span>` : '<span class="rec-alerta">sin ducha</span>';
   }
-  const foto = D.ajustes.recFotos ? `<span class="rec-foto">${n.foto ? `<img src="${esc(n.foto)}" alt="">` : `<span class="rec-ini">${esc(iniciales(n))}</span>`}${hora ? '<i class="rec-ok">✓</i>' : ''}</span>` : '';
+  const foto = D.ajustes.recFotos ? `<span class="rec-foto">${n.foto ? `<img src="${esc(srcCara(n))}" alt="">` : `<span class="rec-ini">${esc(iniciales(n))}</span>`}${hora ? '<i class="rec-ok">✓</i>' : ''}</span>` : '';
   return `<button class="rec-tile ${hora ? 'on' : ''} ${foto ? 'con-foto' : ''}" data-action="recToggle" data-id="${n.id}" title="${esc(nombreNino(n))}">${foto}
     <b>${esc(n.ubicacion || iniciales(n))}</b><span class="rec-nom">${esc(nombreNino(n))}</span><span class="rec-hora">${extra}</span></button>`;
 }
@@ -1392,7 +1393,7 @@ function marcarToma(f, t, prog, estado, motivo = '') {
 
 // ---- Pestaña «💊 Medicación» del Recuento ----
 function filaToma({ t, n, prog, x }, f) {
-  const foto = n.foto ? `<img class="med-foto" src="${esc(n.foto)}" alt="">` : avatar(n, 'sm');
+  const foto = n.foto ? `<img class="med-foto" src="${esc(srcCara(n))}" alt="">` : avatar(n, 'sm');
   const estado = x ? (x.estado === 'si' ? `<span class="chip teal">✓ Dada${x.hora ? ' · ' + esc(x.hora) : ''}</span>` : `<span class="chip coral">✗ No tomada${x.motivo ? ': ' + esc(x.motivo) : ''}</span>`)
     : tomaAtrasada(f, prog) ? '<span class="chip coral">Pendiente</span>' : '';
   const botones = x ? `<button class="btn small" data-action="tomaDeshacer" data-t="${t.id}" data-p="${prog}" title="Deshacer">↺</button>`
@@ -1424,7 +1425,7 @@ function vistaMedicacion(f, lista) {
       ${g.map(x => filaToma(x, f)).join('')}</div>`; }).join('')}
   ${prec.length ? `<div class="card med-grupo"><div class="card-title"><h2>Si precisa</h2><span class="muted tiny">sin horario fijo</span></div>
     ${prec.map(({ t, n }) => { const hoyT = tomasPrecisa.filter(x => x.tratId === t.id);
-      return `<div class="med-fila">${n.foto ? `<img class="med-foto" src="${esc(n.foto)}" alt="">` : avatar(n, 'sm')}
+      return `<div class="med-fila">${n.foto ? `<img class="med-foto" src="${esc(srcCara(n))}" alt="">` : avatar(n, 'sm')}
         <div class="med-quien">${n.ubicacion ? `<b>🛏 ${esc(n.ubicacion)}</b> ` : ''}<a href="#" data-action="abrirNino" data-id="${n.id}" data-tab="ficha">${esc(nombreNino(n))}</a>
           <div class="med-que">💊 ${esc(textoTrat(t))}${t.motivo ? ` <span class="muted">· ${esc(t.motivo)}</span>` : ''}</div>
           ${hoyT.length ? `<div class="tiny">${hoyT.map(x => `<span class="chip teal">✓ ${esc(x.hora)}${x.motivo ? ' · ' + esc(x.motivo) : ''} <a href="#" data-action="tomaPrecisaBorrar" data-id="${esc(x.id)}" title="Borrar">✕</a></span>`).join(' ')}</div>` : ''}</div>
@@ -2333,10 +2334,21 @@ function formNinoHTML(n) {
     <div class="row">
       ${window.api.esWeb ? '<label class="btn small primary" style="margin:0;color:#fff">📷 Hacer foto<input type="file" class="foto-in" accept="image/*" capture="environment" hidden></label>' : ''}
       <label class="btn small" style="margin:0;color:var(--ink)">${window.api.esWeb ? 'Elegir de la galería' : 'Elegir foto'}<input type="file" class="foto-in" accept="image/*" hidden></label>
+      <button type="button" class="btn small ${n.foto ? '' : 'hidden'}" id="encuadrar-foto">✂️ Encuadrar la cara</button>
       <button type="button" class="btn small" id="pegar-foto" title="Pega la foto que hayas copiado (por ejemplo, de Teams)">📋 Pegar foto</button>
       <button type="button" class="btn small" id="quitar-foto">Quitar</button>
     </div>
     <p class="muted tiny" style="margin:6px 0 0">¿La foto está en Teams? Clic derecho (o mantenla pulsada) → «Copiar imagen» y aquí «📋 Pegar foto».</p>
+    </div>
+  </div>
+  <div id="encuadre" class="encuadre hidden">
+    <div class="enc-vista"><img id="enc-img" alt="" draggable="false"></div>
+    <div class="enc-controles">
+      <p style="margin:0 0 8px"><strong>Encuadra la cara</strong></p>
+      <p class="muted tiny" style="margin:0 0 10px">Arrastra la foto con el dedo o el ratón y usa la barra para acercar. Lo que queda dentro del círculo es lo que se verá.</p>
+      <label class="tiny muted">Acercar</label>
+      <input type="range" id="enc-zoom" min="1" max="4" step="0.01" value="1" style="width:100%">
+      <div class="row" style="margin-top:10px"><button type="button" class="btn small primary" id="enc-ok">✓ Usar este encuadre</button><button type="button" class="btn small" id="enc-no">Cancelar</button></div>
     </div>
   </div>
   <div class="section-label">Datos de ingreso</div>
@@ -2433,6 +2445,49 @@ function escucharPegarFoto(dlg, alPegar) {
   });
 }
 
+// ---- Encuadrar la cara: se arrastra y se acerca la foto dentro de un círculo; se guarda un recorte cuadrado (n.cara) ----
+function abrirEncuadre(dlg, n, alTerminar) {
+  const caja = dlg.querySelector('#encuadre'), img = dlg.querySelector('#enc-img'), zoom = dlg.querySelector('#enc-zoom'), vista = caja.querySelector('.enc-vista');
+  caja.classList.remove('hidden');
+  let V = 0, w = 0, h = 0, base = 1, x = 0, y = 0;
+  const esc_ = () => base * Number(zoom.value);
+  const ajustar = () => {
+    const s = esc_();
+    x = Math.min(0, Math.max(V - w * s, x)); y = Math.min(0, Math.max(V - h * s, y));
+    Object.assign(img.style, { width: w * s + 'px', height: h * s + 'px', left: x + 'px', top: y + 'px' });
+  };
+  img.onload = () => {
+    V = vista.clientWidth; w = img.naturalWidth; h = img.naturalHeight; base = V / Math.min(w, h);
+    zoom.value = 1.4;
+    const s = esc_();
+    x = (V - w * s) / 2; y = (V - h * s) * 0.2; // la cara suele estar arriba
+    zoom.dataset.s = s;
+    ajustar();
+    caja.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  };
+  img.src = n.foto;
+  zoom.oninput = () => {
+    const sPrev = Number(zoom.dataset.s || esc_()), s = esc_();
+    // acercar manteniendo el centro del círculo
+    x = V / 2 - (V / 2 - x) * (s / sPrev); y = V / 2 - (V / 2 - y) * (s / sPrev);
+    zoom.dataset.s = s; ajustar();
+  };
+  zoom.onpointerdown = () => { zoom.dataset.s = esc_(); };
+  let arrastre = null;
+  vista.onpointerdown = e => { arrastre = { px: e.clientX, py: e.clientY, x, y }; vista.setPointerCapture(e.pointerId); e.preventDefault(); };
+  vista.onpointermove = e => { if (!arrastre) return; x = arrastre.x + e.clientX - arrastre.px; y = arrastre.y + e.clientY - arrastre.py; ajustar(); };
+  vista.onpointerup = vista.onpointercancel = () => { arrastre = null; };
+  vista.onwheel = e => { e.preventDefault(); zoom.dataset.s = esc_(); zoom.value = Math.min(4, Math.max(1, Number(zoom.value) * (e.deltaY < 0 ? 1.08 : 1 / 1.08))); zoom.oninput(); };
+  const cerrar = () => { caja.classList.add('hidden'); alTerminar(); };
+  dlg.querySelector('#enc-ok').onclick = () => {
+    const s = esc_(), L = 320, c = document.createElement('canvas'); c.width = c.height = L;
+    c.getContext('2d').drawImage(img, -x / s, -y / s, V / s, V / s, 0, 0, L, L);
+    n.cara = c.toDataURL('image/jpeg', 0.88);
+    cerrar(); toast('✓ Cara encuadrada');
+  };
+  dlg.querySelector('#enc-no').onclick = cerrar;
+}
+
 function redimensionarFoto(file) {
   return new Promise((res, rej) => {
     // Se lee como data: (la política de seguridad de la página no permite imágenes blob:)
@@ -2461,13 +2516,14 @@ function abrirFormNino(existente, inicial = {}) {
     alAbrir: dlg => {
       dlg.querySelectorAll('.foto-in').forEach(inp => inp.addEventListener('change', async e => {
         const f = e.target.files[0]; if (!f) return;
-        try { n.foto = await redimensionarFoto(f); n.fechaFoto = hoyISO(); } catch (_) { toast('No se pudo leer la imagen'); return; }
-        dlg.querySelector('#foto-prev').innerHTML = avatar(n, 'lg');
+        try { ponerFoto(await redimensionarFoto(f)); } catch (_) { toast('No se pudo leer la imagen'); return; }
       }));
-      const ponerFoto = url => { n.foto = url; n.fechaFoto = hoyISO(); dlg.querySelector('#foto-prev').innerHTML = avatar(n, 'lg'); toast('📷 Foto pegada'); };
+      const pintarFoto = () => { dlg.querySelector('#foto-prev').innerHTML = avatar(n, 'lg'); dlg.querySelector('#encuadrar-foto').classList.toggle('hidden', !n.foto); };
+      const ponerFoto = url => { n.foto = url; n.fechaFoto = hoyISO(); delete n.cara; pintarFoto(); abrirEncuadre(dlg, n, pintarFoto); };
+      dlg.querySelector('#encuadrar-foto').addEventListener('click', () => abrirEncuadre(dlg, n, pintarFoto));
       dlg.querySelector('#pegar-foto').addEventListener('click', async () => { const url = await fotoDelPortapapeles(); if (url) ponerFoto(url); });
       escucharPegarFoto(dlg, ponerFoto);
-      dlg.querySelector('#quitar-foto').addEventListener('click', () => { delete n.foto; delete n.fechaFoto; dlg.querySelector('#foto-prev').innerHTML = avatar(n, 'lg'); });
+      dlg.querySelector('#quitar-foto').addEventListener('click', () => { delete n.foto; delete n.fechaFoto; delete n.cara; dlg.querySelector('#encuadre').classList.add('hidden'); pintarFoto(); });
       dlg.querySelector('#add-contacto').addEventListener('click', () => dlg.querySelector('#contactos').insertAdjacentHTML('beforeend', filaContacto()));
       dlg.querySelector('#add-doc').addEventListener('click', () => dlg.querySelector('#documentos').insertAdjacentHTML('beforeend', filaDoc()));
       dlg.addEventListener('click', e => { if (e.target.closest('[data-quitar]')) e.target.closest('.li').remove(); });
@@ -2611,7 +2667,7 @@ function htmlInforme(n, op) {
   </style></head><body>
   <div class="conf">CONFIDENCIAL · CONTIENE DATOS DE UN MENOR</div>
   <header>
-    ${n.foto ? `<img src="${esc(n.foto)}">` : `<div class="av">${esc(iniciales(n))}</div>`}
+    ${n.foto ? `<img src="${esc(srcCara(n))}">` : `<div class="av">${esc(iniciales(n))}</div>`}
     <div><h1>Informe de seguimiento — ${esc(nombreNino(n))}</h1>
     <div class="sub">Periodo: ${fmtFecha(op.desde)} – ${fmtFecha(op.hasta)} · Elaborado el ${fmtFecha(hoyISO())}${D.ajustes.educadora ? ' por ' + esc(D.ajustes.educadora) : ''}${D.ajustes.centro ? ' · ' + esc(D.ajustes.centro) : ''}</div></div>
   </header>
