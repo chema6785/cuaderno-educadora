@@ -2,7 +2,7 @@
 /* Cuaderno Educadora — interfaz. Todo el estado vive en `D` y se guarda cifrado vía window.api. */
 
 // ======================= Constantes =======================
-const VERSION_APP = '1.38.2'; // igual que package.json (preparar-web.js lo comprueba)
+const VERSION_APP = '1.39.0'; // igual que package.json (preparar-web.js lo comprueba)
 const ETIQUETAS = ['Conducta', 'Escuela', 'Salud', 'Emocional', 'Familia', 'Idioma', 'Convivencia', 'Logro', 'Ocio', 'Documentación'];
 const ANIMOS = {
   1: { face: '😢', txt: 'Muy mal' },
@@ -2342,6 +2342,36 @@ function eventosParte(f, h) {
   for (const n of D.ninos) for (const x of n.abandonos || []) if (x.vuelta && dentro(x.vuelta, x.horaVuelta)) lineas.push(`🟢Reingreso ${nombreNino(n)}${n.ubicacion ? ` (${n.ubicacion})` : ''} ${x.horaVuelta.replace(':', '.')}h`);
   return lineas;
 }
+// Cuántos han entrado, se han ido y han vuelto entre la hora anterior del parte y esta
+function cambiosParte(f, h) {
+  const i = HORAS_PARTE.indexOf(h);
+  const desde = i > 0 ? momentoHP(f, HORAS_PARTE[i - 1]) : `${f}T05:00`, hasta = momentoHP(f, h);
+  const dentro = (fe, ho) => { if (!fe || !ho) return false; const m = `${fe}T${ho}`; return m > desde && m <= hasta; };
+  const ing = D.ninos.filter(n => n.alta && (x => x > desde && x <= hasta)(n.alta.slice(0, 16))).length;
+  let ab = 0, re = 0;
+  for (const n of D.ninos) for (const x of n.abandonos || []) { if (dentro(x.fecha, x.hora)) ab++; if (x.vuelta && dentro(x.vuelta, x.horaVuelta)) re++; }
+  return { ing, ab, re };
+}
+// Las horas que tocan y están vacías se rellenan con el número anterior (+ ingresos y reingresos − abandonos de la app)
+function autoRellenarParte(p, f, actual) {
+  if (!actual) return [];
+  const hechas = [], hasta = HORAS_PARTE.indexOf(actual);
+  const vacia = h => p.horas[h] === undefined || p.horas[h] === '';
+  let prev = null;
+  if (vacia('07:00')) { const ay = parteDe(addDays(f, -1)); if (ay) for (const h of HORAS_PARTE) if (!(ay.horas[h] === undefined || ay.horas[h] === '')) prev = Number(ay.horas[h]); }
+  for (let i = 0; i <= hasta; i++) {
+    const h = HORAS_PARTE[i];
+    if (!vacia(h)) { prev = Number(p.horas[h]); continue; }
+    if (prev === null || isNaN(prev)) continue;
+    const c = cambiosParte(f, h), v = Math.max(0, prev + c.ing + c.re - c.ab);
+    p.horas[h] = String(v); prev = v;
+    p.notas ||= {};
+    if (!(p.notas[h] || '').trim()) { const ev = eventosParte(f, h); if (ev.length) p.notas[h] = ev.join('\n'); }
+    hechas.push({ h, v, c });
+  }
+  if (hechas.length) { p.mod = new Date().toISOString(); guardar(); }
+  return hechas;
+}
 function cuentaCentro() {
   const act = D.ninos.filter(n => !n.baja);
   const ab = act.filter(n => abandonoAbierto(n));
@@ -2364,11 +2394,14 @@ function abrirParteTeams() {
   if (!p) { p = { id: 'parte|' + f, fecha: f, horas: {} }; D.partes.push(p); }
   const c = cuentaCentro();
   const puedeCompartir = !!navigator.share;
+  const auto = autoRellenarParte(p, f, actual);
+  const txtCambio = x => [x.c.ing && `+${x.c.ing} ${x.c.ing === 1 ? 'ingreso' : 'ingresos'}`, x.c.re && `+${x.c.re} ${x.c.re === 1 ? 'reingreso' : 'reingresos'}`, x.c.ab && `−${x.c.ab} ${x.c.ab === 1 ? 'abandono' : 'abandonos'}`].filter(Boolean).join(', ');
   modal({
     titulo: '📋 Parte de recuento para Teams', ok: '📋 Copiar texto',
-    cuerpo: `<p class="muted" style="margin-top:0">Apunta cuántos menores hay en cada hora; se queda guardado y vas completándolo durante el día. Los abandonos salen solos de la app.</p>
+    cuerpo: `<p class="muted" style="margin-top:0">Apunta cuántos menores hay en cada hora; se queda guardado y vas completándolo durante el día. Al abrirlo, la hora que toca se rellena sola con el número anterior y los cambios que tengas apuntados (ingresos, abandonos, reingresos). Los abandonos salen solos de la app.</p>
       <div class="parte-info">En la app ahora: <strong>${c.dentro}</strong> en el centro${c.salida ? ` (de ellos ${c.salida} de salida)` : ''} · <strong>${c.ab.length}</strong> en abandono</div>
-      <div class="parte-horas">${HORAS_PARTE.map(h => `<label class="parte-h ${h === actual ? 'ahora' : ''}"><span>${h}${h === actual ? ' · ahora' : ''}</span>
+      ${auto.length ? `<div class="parte-auto">✨ Rellenado solo: ${auto.map(x => `<strong>${x.h}</strong> → ${x.v}${txtCambio(x) ? ` (${txtCambio(x)})` : ''}`).join(' · ')}. Si no cuadra con el recuento, cámbialo.</div>` : ''}
+      <div class="parte-horas">${HORAS_PARTE.map(h => `<label class="parte-h ${h === actual ? 'ahora' : ''} ${auto.some(x => x.h === h) ? 'auto' : ''}"><span>${h}${h === actual ? ' · ahora' : ''}</span>
         <input type="number" inputmode="numeric" min="0" data-h="${h}" value="${esc(p.horas[h] ?? '')}" placeholder="—"></label>`).join('')}</div>
       ${actual ? `<div class="row" style="margin:8px 0 12px"><button type="button" class="btn small" id="parte-rellenar">Poner ${c.dentro} a las ${actual}</button>
         ${HORAS_PARTE.some(h => p.horas[h] !== undefined && p.horas[h] !== '') ? `<button type="button" class="btn small" id="parte-repetir">Repetir el último número</button>` : ''}</div>` : ''}
@@ -2916,7 +2949,7 @@ function vAyuda() {
       <li>En el móvil puedes activar la <strong>huella</strong> en Ajustes → Seguridad.</li>
       <li>Guarda una <strong>copia</strong> a menudo (Ajustes → «Guardar copia»), sobre todo en el móvil: si se borran los datos de Chrome, se pierde lo que hay en él.</li>
       <li>Para pasar datos entre el ordenador y el móvil: «Guardar copia» en uno → pasa el archivo → «Abrir una copia…» → <strong>Combinar</strong> en el otro.</li></ul>`)}
-  ${s('📋 Parte de recuento para Teams', `<ol><li>En Inicio, <strong>«📋 Parte Teams»</strong>.</li><li>Escribe cuántos menores hay en la hora que toca (sale marcada como «ahora»). «Repetir el último número» copia el de la hora anterior.</li><li>Los <strong>abandonos</strong> sin vuelta salen solos, con el día y la hora en que se fueron.</li><li>Debajo de cada hora puedes poner notas (🟣 ingresos, 🔴 abandonos, 🟢 reingresos). <strong>«✨ Poner lo que ha pasado»</strong> las escribe sola con lo que tienes apuntado en la app entre la hora anterior y esa.</li><li><strong>«Copiar texto»</strong> y pégalo en Teams (en el móvil, «Compartir» → Teams).</li></ol><p class="muted">Los números se quedan guardados: en la siguiente hora abres el parte y solo añades el nuevo. El parte va de 07:00 a 05:00 del día siguiente. El nombre del centro sale de Ajustes.</p><p><strong>Aviso a las horas del parte:</strong> en Ajustes → Avisos, marca «Horas del parte de Teams». A cada hora te avisa y, al tocar el aviso, se abre el parte.</p>`)}
+  ${s('📋 Parte de recuento para Teams', `<ol><li>En Inicio, <strong>«📋 Parte Teams»</strong>.</li><li>Al abrirlo, <strong>la hora que toca se rellena sola</strong> con el número de la hora anterior: si no ha pasado nada, el mismo; si has apuntado ingresos, abandonos o reingresos en la app, ya los suma o resta (y los pone debajo). Las horas que se quedaron vacías también se rellenan. Si no cuadra con el recuento, cambia el número.</li><li>Los <strong>abandonos</strong> sin vuelta salen solos, con el día y la hora en que se fueron.</li><li>Debajo de cada hora puedes poner notas (🟣 ingresos, 🔴 abandonos, 🟢 reingresos). <strong>«✨ Poner lo que ha pasado»</strong> las escribe sola con lo que tienes apuntado en la app entre la hora anterior y esa.</li><li><strong>«Copiar texto»</strong> y pégalo en Teams (en el móvil, «Compartir» → Teams).</li></ol><p class="muted">Los números se quedan guardados: en la siguiente hora abres el parte y solo añades el nuevo. El parte va de 07:00 a 05:00 del día siguiente. El nombre del centro sale de Ajustes.</p><p><strong>Aviso a las horas del parte:</strong> en Ajustes → Avisos, marca «Horas del parte de Teams». A cada hora te avisa y, al tocar el aviso, se abre el parte.</p>`)}
   ${s('🗓 Mis turnos (tu horario de trabajo)', `<ol><li>En <strong>Agenda → «🗓 Mis turnos»</strong> (o tocando la tarjeta del turno en Inicio).</li><li><strong>Rellenar rápido:</strong> elige un turno arriba (🌅 Mañana, 🌇 Tarde, 🌙 Noche, 🏖️ Libre, ✈️ Vacaciones, 🩺 Baja…) y ve tocando los días del calendario. Pulsa «✋ Listo» al acabar.</li><li><strong>Un día especial</strong> (otras horas, un cambio con una compañera, formación): toca el día sin nada elegido arriba y pon la entrada, la salida y una nota.</li><li>Abajo ves las <strong>horas del mes</strong>, cuántas mañanas, tardes y noches, y las <strong>horas de cada semana</strong> comparadas con las que te tocan.</li></ol><p>En <strong>«⚙ Horarios y horas»</strong> pones a qué hora empieza y acaba cada turno y las horas semanales. Los días de vacaciones o baja entre semana restan su parte. Si una semana o un mes concreto te tocan otras horas, <strong>toca esa semana</strong> (o el «🎯 Te tocan…» del mes) y cambia el objetivo; «Volver al automático» lo deja como estaba. <strong>«📋 Copiar resumen»</strong> copia la lista del mes con el total, para comprobar la nómina o mandarla.</p>`)}
   ${s('🔁 Resumen para el relevo', `<p>En Inicio, <strong>«🔁 Relevo»</strong>. Prepara un texto con lo importante de tu turno para la compañera que entra: cuántos hay, quién está en abandono, quién se ha ido o ha vuelto, ingresos, quién está de salida, medicación dada y pendiente, incidencias y citas de hoy y mañana.</p><p>Elige cuántas horas ha durado tu turno, revisa el texto, añade lo que falte y cópialo en Teams.</p>`)}
   ${s('📤 Pasar los niños a una compañera', `<ol><li>Ajustes → Copias de seguridad → <strong>«📤 Pasar los niños a una compañera»</strong>.</li><li>Elige qué pasar (las fichas con fotos van siempre; el diario y tus notas solo si lo marcas) y pon una <strong>contraseña solo para ese archivo</strong>, distinta de la tuya.</li><li>Dale el archivo y, por otro lado, la contraseña.</li><li>Ella crea su cuaderno con su contraseña y va a Ajustes → <strong>«Abrir una copia»</strong>. Los niños se añaden a lo suyo; <strong>no se lleva tu contraseña ni tus ajustes</strong>.</li></ol><p class="muted">Son datos de menores: que coordinación lo sepa, y borra el archivo de Descargas cuando ella lo tenga.</p>`)}

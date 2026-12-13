@@ -701,3 +701,5 @@ img.avatar, .med-foto, .rec-foto img, .cara img { object-position: 50% 22%; }
 }
 .t-sem { cursor: pointer; } .t-sem:hover td { background: var(--sand); }
 .t-obj-mes { margin-top: 6px; cursor: pointer; padding: 6px 8px; border-radius: 8px; margin-left: -8px; } .t-obj-mes:hover { background: var(--sand); }
+.parte-auto { background: #fdf4dc; border-radius: 10px; padding: 8px 12px; margin: 0 0 10px; font-size: 14px; }
+.parte-h.auto input { background: #fdf4dc; }
