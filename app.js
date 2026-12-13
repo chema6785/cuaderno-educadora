@@ -1845,7 +1845,7 @@ function buscarPorNombre(nombre) {
   return c.length === 1 ? c[0] : null;
 }
 function abrirPegarTeams() {
-  let res = { fichas: [], abandonos: [] };
+  let res = { fichas: [], abandonos: [] }, foto = null;
   const existe = n => n.nombre && !!buscarPorNombre(n.nombre);
   const pintar = dlg => {
     const v = dlg.querySelector('#teams-vista');
@@ -1864,21 +1864,29 @@ function abrirPegarTeams() {
       return `<label class="check"><input type="checkbox" data-ab="${i}" checked> Registrar la salida de <strong>${esc(n.nombre)}</strong>: abandono el ${esc(cuando)}</label>`;
     }).join('') : '';
     v.innerHTML = fichas + ab;
+    const nuevas = res.fichas.filter(n => !existe(n)).length;
+    dlg.querySelector('#teams-foto-nota').textContent = !foto ? '' : nuevas === 1 ? 'Esta foto se pondrá en la ficha nueva.' : nuevas > 1 ? 'Hay varias fichas: la foto no se pondrá (pégala luego en «Editar ficha»).' : 'Pega también el texto del ingreso.';
   };
   modal({
     titulo: '📋 Pegar desde Teams', ok: 'Aplicar',
     cuerpo: `<p class="muted" style="margin-top:0">En Teams, copia los mensajes (de ingreso o el parte con los abandonos) y pégalos aquí. Revisa lo que ha entendido antes de aplicar. Después podrás corregir cualquier dato en «Editar ficha».</p>
+      <div class="row" style="align-items:center;margin-bottom:10px"><button type="button" class="btn small" id="teams-pegar-foto">📋 Pegar foto</button>
+        <span id="teams-foto"></span><span class="muted tiny" id="teams-foto-nota">Si tienes la foto, cópiala en Teams («Copiar imagen») y pégala aquí.</span></div>
       <textarea id="teams-texto" style="min-height:120px" placeholder="Nuevo ingreso procedente de …&#10;Nombre: Adam Atlantida&#10;F.nacimiento: 5/09/2012&#10;Lugar nacimiento: Fez&#10;F.entrada:&#10;Documentación:&#10;Reseñado:&#10;Ubicación: 54A"></textarea>
       <div id="teams-vista"></div>`,
     alAbrir: dlg => {
       const ta = dlg.querySelector('#teams-texto');
       ta.addEventListener('input', () => { res = leerTeams(ta.value); pintar(dlg); });
+      const ponerFoto = url => { foto = url; dlg.querySelector('#teams-foto').innerHTML = `<img src="${esc(url)}" alt="" class="teams-foto">`; pintar(dlg); };
+      dlg.querySelector('#teams-pegar-foto').addEventListener('click', async () => { const url = await fotoDelPortapapeles(); if (url) ponerFoto(url); });
+      escucharPegarFoto(dlg, ponerFoto);
       pintar(dlg);
     },
     alAceptar: dlg => {
       const nuevas = res.fichas.filter(n => !existe(n));
       const salidas = [...dlg.querySelectorAll('[data-ab]:checked')].map(c => res.abandonos[c.dataset.ab]);
       if (!nuevas.length && !salidas.length) { toast(res.fichas.length ? 'Esos niños ya existen' : 'No se ha encontrado ningún dato. Revisa el texto pegado.'); return false; }
+      if (foto && nuevas.length === 1) { nuevas[0].foto = foto; nuevas[0].fechaFoto = hoyISO(); }
       for (const n of nuevas) { n.fechaLlegada ||= hoyISO(); D.ninos.push(n); }
       for (const a of salidas) {
         const n = buscarPorNombre(a.nombre); if (!n || n.baja) continue;
@@ -2016,7 +2024,7 @@ function vAyuda() {
       ['Documentación', 'Cada documento con su caducidad. La app avisa 45 días antes de que caduque. Vacío = «Sin documentación».', 'Pasaporte · caduca 31/05/2027'],
       ['Reseñado', 'Si ya tiene hecha la reseña policial. Si está pendiente, sale un aviso en su ficha.', 'Sí (12/12/2026)'],
       ['Ubicación (cama)', 'Número de litera + letra. A = arriba, B = abajo.', '54A'],
-      ['Foto', 'En el móvil, «📷 Hacer foto» abre la cámara. Sale debajo de los datos de ingreso y en el informe.', ''],
+      ['Foto', 'En el móvil, «📷 Hacer foto» abre la cámara. Si la foto está en Teams: «Copiar imagen» allí y «📋 Pegar foto» aquí. Sale debajo de los datos de ingreso y en el informe.', ''],
       ['Código', 'Nº de expediente, o un código si prefieres no poner el nombre.', 'EXP-014'],
       ['Idiomas / nivel de español', 'Lo que habla y cuánto español entiende.', 'Darija, francés · A1'],
       ['Alergias, dieta', 'Lo importante para su cuidado. Las alergias salen en rojo.', 'Frutos secos · Halal'],
@@ -2080,7 +2088,7 @@ function vAyuda() {
       <li>En Teams, mantén pulsado el mensaje (o selecciona el texto) y <strong>copia</strong>.</li>
       <li>En la app: <strong>Niños → «📋 Pegar desde Teams»</strong> y pega.</li>
       <li>Revisa lo que ha entendido y pulsa <strong>Crear</strong>. Si hay varios niños en el texto, crea una ficha para cada uno.</li>
-      <li>La foto: guárdala desde Teams y añádela en «Editar ficha» → «Elegir de la galería».</li></ol>
+      <li>La foto: en Teams, clic derecho en la foto (en el móvil, mantenla pulsada) → <strong>«Copiar imagen»</strong>, y en la app <strong>«📋 Pegar foto»</strong> (en «Pegar desde Teams» o en «Editar ficha»). En el ordenador también vale Ctrl+V.</li></ol>
       <p>Entiende el formato de los mensajes de ingreso (Nombre, F. nacimiento, Lugar nacimiento, F. entrada, Documentación, Reseñado, Ubicación), aunque tengan erratas. Si la fecha de entrada está vacía, usa la fecha del mensaje. «Procedente de…» se guarda como <strong>centro de procedencia</strong>.</p>
       <p>Si pegas también el <strong>parte con los ABANDONOS</strong>, la app busca a esos niños en tu cuaderno y te ofrece registrarles la salida.</p>`)}
   ${s('📄 Informes', `<p>En la ficha, <strong>«📄 Informe PDF»</strong>: elige las fechas y qué incluir. Puedes añadir una valoración final. ${window.api.esWeb ? 'En el móvil se abre el informe y eliges <strong>«Guardar como PDF»</strong>.' : 'Se guarda donde elijas y se abre solo.'}</p>`)}
@@ -2312,10 +2320,14 @@ function formNinoHTML(n) {
   return `
   <div class="photo-pick">
     <div id="foto-prev">${avatar(n, 'lg')}</div>
+    <div>
     <div class="row">
       ${window.api.esWeb ? '<label class="btn small primary" style="margin:0;color:#fff">📷 Hacer foto<input type="file" class="foto-in" accept="image/*" capture="environment" hidden></label>' : ''}
       <label class="btn small" style="margin:0;color:var(--ink)">${window.api.esWeb ? 'Elegir de la galería' : 'Elegir foto'}<input type="file" class="foto-in" accept="image/*" hidden></label>
+      <button type="button" class="btn small" id="pegar-foto" title="Pega la foto que hayas copiado (por ejemplo, de Teams)">📋 Pegar foto</button>
       <button type="button" class="btn small" id="quitar-foto">Quitar</button>
+    </div>
+    <p class="muted tiny" style="margin:6px 0 0">¿La foto está en Teams? Clic derecho (o mantenla pulsada) → «Copiar imagen» y aquí «📋 Pegar foto».</p>
     </div>
   </div>
   <div class="section-label">Datos de ingreso</div>
@@ -2382,6 +2394,36 @@ function filaDoc(d = {}) {
     <button type="button" class="icon-btn" data-quitar>✕</button></div>`;
 }
 
+// ---- Pegar una foto copiada (en Teams: clic derecho o mantener pulsada la foto → «Copiar imagen») ----
+const AYUDA_COPIAR_FOTO = 'En Teams: clic derecho en la foto (en el móvil, mantenla pulsada) → «Copiar imagen». Luego vuelve aquí y pulsa «📋 Pegar foto».';
+function imagenDePegado(e) {
+  const it = [...(e.clipboardData?.items || [])].find(i => i.kind === 'file' && i.type.startsWith('image/'));
+  return it ? it.getAsFile() : null;
+}
+async function fotoDelPortapapeles() {
+  if (!navigator.clipboard?.read) { toast('Este navegador no deja leer la foto copiada. Pulsa en un campo y usa «Pegar» (o Ctrl+V).', 7000); return null; }
+  try {
+    for (const it of await navigator.clipboard.read()) {
+      const t = it.types.find(x => x.startsWith('image/'));
+      if (t) return await redimensionarFoto(await it.getType(t));
+    }
+    toast('No hay ninguna foto copiada. ' + AYUDA_COPIAR_FOTO, 8000);
+  } catch (e) {
+    toast(e && e.name === 'NotAllowedError' ? 'Hay que dar permiso para pegar. Vuelve a pulsar y elige «Permitir».' : 'No se ha podido pegar la foto.', 7000);
+  }
+  return null;
+}
+// Ctrl+V (o «Pegar») dentro de una ventana: si lo copiado es una foto, se usa como foto
+function escucharPegarFoto(dlg, alPegar) {
+  dlg.addEventListener('paste', async e => {
+    const f = imagenDePegado(e); if (!f) return;
+    const enTexto = e.target.closest?.('input, textarea') && e.clipboardData.types.includes('text/plain');
+    if (enTexto) return;
+    e.preventDefault();
+    try { alPegar(await redimensionarFoto(f)); } catch (_) { toast('No se pudo leer la imagen'); }
+  });
+}
+
 function redimensionarFoto(file) {
   return new Promise((res, rej) => {
     // Se lee como data: (la política de seguridad de la página no permite imágenes blob:)
@@ -2413,6 +2455,9 @@ function abrirFormNino(existente, inicial = {}) {
         try { n.foto = await redimensionarFoto(f); n.fechaFoto = hoyISO(); } catch (_) { toast('No se pudo leer la imagen'); return; }
         dlg.querySelector('#foto-prev').innerHTML = avatar(n, 'lg');
       }));
+      const ponerFoto = url => { n.foto = url; n.fechaFoto = hoyISO(); dlg.querySelector('#foto-prev').innerHTML = avatar(n, 'lg'); toast('📷 Foto pegada'); };
+      dlg.querySelector('#pegar-foto').addEventListener('click', async () => { const url = await fotoDelPortapapeles(); if (url) ponerFoto(url); });
+      escucharPegarFoto(dlg, ponerFoto);
       dlg.querySelector('#quitar-foto').addEventListener('click', () => { delete n.foto; delete n.fechaFoto; dlg.querySelector('#foto-prev').innerHTML = avatar(n, 'lg'); });
       dlg.querySelector('#add-contacto').addEventListener('click', () => dlg.querySelector('#contactos').insertAdjacentHTML('beforeend', filaContacto()));
       dlg.querySelector('#add-doc').addEventListener('click', () => dlg.querySelector('#documentos').insertAdjacentHTML('beforeend', filaDoc()));
