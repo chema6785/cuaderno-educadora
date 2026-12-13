@@ -2,7 +2,7 @@
 /* Cuaderno Educadora — interfaz. Todo el estado vive en `D` y se guarda cifrado vía window.api. */
 
 // ======================= Constantes =======================
-const VERSION_APP = '1.37.0'; // igual que package.json (preparar-web.js lo comprueba)
+const VERSION_APP = '1.37.1'; // igual que package.json (preparar-web.js lo comprueba)
 const ETIQUETAS = ['Conducta', 'Escuela', 'Salud', 'Emocional', 'Familia', 'Idioma', 'Convivencia', 'Logro', 'Ocio', 'Documentación'];
 const ANIMOS = {
   1: { face: '😢', txt: 'Muy mal' },
@@ -2103,7 +2103,8 @@ function tarjetaSalidasNino(n) {
 // Archivo cifrado con una contraseña aparte, solo con los datos de los niños (sin ajustes ni nada personal).
 // Ella lo abre con «Abrir una copia» y se combina con lo suyo; sus ajustes y su contraseña no cambian.
 function abrirPasarCompanera() {
-  const activos = D.ninos.filter(n => !n.baja), bajas = D.ninos.length - activos.length;
+  // El niño de ejemplo (inventado) no se pasa nunca
+  const reales = D.ninos.filter(n => !n.ejemplo), activos = reales.filter(n => !n.baja), bajas = reales.length - activos.length;
   const op = (name, txt, sub, checked = true) => `<label class="check" style="align-items:flex-start;margin-bottom:8px"><input type="checkbox" name="${name}" ${checked ? 'checked' : ''}><span>${txt}${sub ? `<br><span class="muted tiny">${sub}</span>` : ''}</span></label>`;
   modal({
     titulo: '📤 Pasar los niños a una compañera', ok: 'Crear archivo',
@@ -2125,7 +2126,7 @@ function abrirPasarCompanera() {
       const f = dlg.querySelector('form').elements, err = dlg.querySelector('#paq-err');
       if (f.pw1.value.length < 6) { err.textContent = 'La contraseña debe tener al menos 6 caracteres.'; return false; }
       if (f.pw1.value !== f.pw2.value) { err.textContent = 'Las dos contraseñas no coinciden.'; return false; }
-      const ninos = f.bajas.checked ? D.ninos : activos, ids = new Set(ninos.map(n => n.id)), de = l => l.filter(x => ids.has(x.ninoId));
+      const ninos = f.bajas.checked ? reales : activos, ids = new Set(ninos.map(n => n.id)), de = l => l.filter(x => ids.has(x.ninoId));
       const paq = { formatoPaquete: 1, paquete: true, creado: new Date().toISOString(), ninos, borrados: [],
         notas: f.diario.checked ? de(D.notas) : [], recordatorios: f.agenda.checked ? de(D.recordatorios) : [],
         registros: f.rec.checked ? de(D.registros) : [], tratamientos: f.trat.checked ? de(D.tratamientos) : [],
