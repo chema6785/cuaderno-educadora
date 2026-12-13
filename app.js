@@ -2,7 +2,7 @@
 /* Cuaderno Educadora — interfaz. Todo el estado vive en `D` y se guarda cifrado vía window.api. */
 
 // ======================= Constantes =======================
-const VERSION_APP = '1.35.0'; // igual que package.json (preparar-web.js lo comprueba)
+const VERSION_APP = '1.36.0'; // igual que package.json (preparar-web.js lo comprueba)
 const ETIQUETAS = ['Conducta', 'Escuela', 'Salud', 'Emocional', 'Familia', 'Idioma', 'Convivencia', 'Logro', 'Ocio', 'Documentación'];
 const ANIMOS = {
   1: { face: '😢', txt: 'Muy mal' },
@@ -508,6 +508,7 @@ function vInicio() {
     <div class="actions">
       <button class="btn" data-action="nuevoRecordatorio">+ Recordatorio</button>
       <button class="btn" data-action="parteTeams">📋 Parte Teams</button>
+      <button class="btn" data-action="relevo">🔁 Relevo</button>
       <button class="btn" data-action="salidaRapida">🚶 Salida</button>
       <button class="btn" data-action="abandonoRapido">🏃 Abandono</button>
       <button class="btn" data-action="puntual">💊 Medicación puntual</button>
@@ -1080,7 +1081,7 @@ function tipoPorHora(min = ahoraMin()) {
 // ======================= Avisos (alarmas del horario y de la agenda) =======================
 // Para que avisen aunque el cuaderno esté bloqueado, se guarda aparte (sin cifrar) SOLO lo
 // necesario: el horario, qué avisar y las HORAS de las citas (nunca títulos ni nombres).
-const AVISOS_DEF = { on: false, antes: 5, comidas: true, duchas: true, moviles: true, otras: false, agenda: true, medicacion: true };
+const AVISOS_DEF = { on: false, antes: 5, comidas: true, duchas: true, moviles: true, otras: false, agenda: true, medicacion: true, parte: true };
 const cfgAvisos = () => ({ ...AVISOS_DEF, ...(D?.ajustes?.avisos || {}) });
 function espejoAvisos() {
   if (!D) return;
@@ -1117,6 +1118,7 @@ function eventosAviso(fecha, e = leerEspejo()) {
     out.push({ id: `h-${h.ini}-${h.txt}`, hora: h.ini, titulo: h.txt, k: c.k });
   }
   if (e.cfg.medicacion) for (const m of e.med || []) if (m.f === fecha) out.push({ id: `m-${m.h}`, hora: m.h, titulo: 'Medicación', k: 'med' });
+  if (e.cfg.parte) for (const h of HORAS_PARTE) out.push({ id: `p-${h}`, hora: h, titulo: 'Parte de Teams', k: 'parte' });
   if (e.cfg.agenda) for (const c of e.citas || []) if (c.f === fecha) out.push({ id: `c-${c.id}`, hora: c.h, titulo: 'Cita de la agenda', k: 'agenda' });
   return out;
 }
@@ -1145,8 +1147,8 @@ function pitido() {
   } catch (_) {}
 }
 async function lanzarAviso(ev, antes) {
-  const titulo = ev.k === 'agenda' ? '📅 Cita de la agenda' : ev.k === 'med' ? '💊 Toca dar medicación' : `⏰ ${ev.titulo}`;
-  const cuerpo = `${antes ? `Dentro de ${antes} min` : 'Ahora'} · ${ev.hora}${ev.k === 'med' ? ' · Toca para ver las tomas' : ev.k && ev.k !== 'agenda' ? ' · Toca para abrir el recuento' : ''}`;
+  const titulo = ev.k === 'parte' ? `📋 Toca mandar el parte de las ${ev.hora}` : ev.k === 'agenda' ? '📅 Cita de la agenda' : ev.k === 'med' ? '💊 Toca dar medicación' : `⏰ ${ev.titulo}`;
+  const cuerpo = `${antes ? `Dentro de ${antes} min` : 'Ahora'} · ${ev.hora}${ev.k === 'parte' ? ' · Toca para abrirlo' : ev.k === 'med' ? ' · Toca para ver las tomas' : ev.k && ev.k !== 'agenda' ? ' · Toca para abrir el recuento' : ''}`;
   let notificado = false;
   if ('Notification' in window && Notification.permission === 'granted') {
     try {
@@ -1163,6 +1165,7 @@ async function lanzarAviso(ev, antes) {
 let avisoPendiente = null;
 function abrirDesdeAviso(k) {
   if (!D) { avisoPendiente = k; return; }
+  if (k === 'parte') { S.view = 'inicio'; if (!$('#app').classList.contains('hidden')) render(); setTimeout(abrirParteTeams, 60); return; }
   if (k === 'agenda') S.view = 'agenda';
   else if (k) { S.view = 'recuento'; S.recTipo = k; S.recVista = 'camas'; S.recFecha = hoyISO(); if (k === 'u') S.recTurno = turnoPorHora(); }
   else return;
@@ -1208,6 +1211,7 @@ function tarjetaAvisos() {
       ${chk('otras', '🗓 El resto de actividades del horario')}
       ${chk('medicacion', '💊 Tomas de medicación (a la hora de cada toma)')}
       ${chk('agenda', '📅 Citas de la agenda que tengan hora')}
+      ${chk('parte', '📋 Horas del parte de Teams (07:00, 09:30, 12:30, 15:00…): al tocar el aviso se abre el parte')}
       <div class="field" style="max-width:260px;margin-top:8px"><label>Avisar</label>
         <select id="av-antes">${[[0, 'a la hora justa'], [5, '5 minutos antes'], [10, '10 minutos antes'], [15, '15 minutos antes']].map(([v, t]) => `<option value="${v}" ${Number(c.antes) === v ? 'selected' : ''}>${t}</option>`).join('')}</select></div>
     </div>
@@ -1873,6 +1877,7 @@ function ensenarPictos(items, titulo = '') {
 const abandonosDe = n => (n.abandonos || []).slice().sort((a, b) => (b.fecha + (b.hora || '')).localeCompare(a.fecha + (a.hora || '')));
 const abandonoAbierto = n => (n.abandonos || []).find(a => !a.vuelta);
 const ninosFuera = () => D.ninos.filter(n => !n.baja && abandonoAbierto(n));
+const horasFuera = a => Math.max(0, (new Date() - new Date(`${a.fecha}T${a.hora || '12:00'}:00`)) / 3600000);
 function tiempoFuera(a, hastaF, hastaH) {
   const ini = new Date(`${a.fecha}T${a.hora || '12:00'}:00`);
   const fin = hastaF ? new Date(`${hastaF}T${hastaH || '12:00'}:00`) : new Date();
@@ -1953,9 +1958,14 @@ function tarjetaAbandonos(n) {
 // Tarjeta en Inicio: quién está fuera ahora
 function tarjetaFuera() {
   const fuera = ninosFuera(); if (!fuera.length) return '';
+  const sinPol = fuera.filter(n => !abandonoAbierto(n).policia).length;
+  const largos = fuera.filter(n => horasFuera(abandonoAbierto(n)) >= 24).length;
+  const avisos = [sinPol && `👮 ${sinPol === 1 ? '1 sin avisar a la Policía' : sinPol + ' sin avisar a la Policía'}`, largos && `⏰ ${largos === 1 ? '1 lleva' : largos + ' llevan'} más de 24 h fuera: comunícalo a coordinación`].filter(Boolean);
   return `<div class="card ab-inicio"><div class="card-title"><h2>🏃 Abandonos: no han vuelto (${fuera.length})</h2></div>
+    ${avisos.map(t => `<div class="ab-aviso">⚠ ${t}</div>`).join('')}
     ${fuera.map(n => { const a = abandonoAbierto(n); return `<div class="rem">${avatar(n, 'sm')}<div class="what" data-action="abrirNino" data-id="${n.id}" style="cursor:pointer">${esc(nombreNino(n))}${n.ubicacion ? ` <span class="muted">· ${esc(n.ubicacion)}</span>` : ''}
-      <div class="who">Desde ${esc(cuandoAb(a))} · ${tiempoFuera(a)}${a.policia ? ' · 👮 avisada' : ' · <span style="color:var(--coral)">Policía sin avisar</span>'}</div></div>
+      <div class="who">Desde ${esc(cuandoAb(a))} · <span ${horasFuera(a) >= 24 ? 'style="color:var(--coral);font-weight:600"' : ''}>${tiempoFuera(a)}</span>${a.policia ? ' · 👮 avisada' : ' · <span style="color:var(--coral)">Policía sin avisar</span>'}</div></div>
+      ${a.policia ? '' : `<button class="btn small" data-action="abPolicia" data-id="${n.id}" title="Apuntar que ya se ha avisado a la Policía">👮 Avisada</button>`}
       <button class="btn small primary" data-action="abVuelto" data-id="${n.id}">✓ Ha vuelto</button></div>`; }).join('')}
   </div>`;
 }
@@ -2210,6 +2220,78 @@ function abrirParteTeams() {
     alAceptar: async dlg => {
       const ok = await copiarTexto(dlg.querySelector('#parte-txt').value);
       toast(ok ? 'Parte copiado: pégalo en Teams' : 'No se ha podido copiar; selecciónalo y cópialo a mano');
+      return ok ? undefined : false;
+    },
+  });
+}
+
+// ======================= Resumen para el cambio de turno (relevo) =======================
+// Texto para pasar a la compañera que entra: quién falta, qué ha pasado en el turno y qué queda pendiente.
+const fechaHoraDe = (f, h) => f ? new Date(`${f}T${h || '00:00'}:00`) : null;
+function textoRelevo(horasTurno) {
+  const ahora = new Date(), desde = new Date(ahora - horasTurno * 3600000), hoy = hoyISO();
+  const enTurno = d => d && d >= desde && d <= ahora;
+  const hm = d => d.toTimeString().slice(0, 5);
+  const cama = n => n.ubicacion ? ` (${n.ubicacion})` : '';
+  const act = D.ninos.filter(n => !n.baja);
+  const c = cuentaCentro();
+  const cent = (D.ajustes.centro || '').trim();
+  const out = [`RELEVO${cent ? ' · ' + cent.toUpperCase() : ''} · ${fmtNum(hoy)} ${hm(ahora)}`];
+  if (D.ajustes.educadora) out.push(`Educadora: ${D.ajustes.educadora}`);
+  out.push(`Turno: desde las ${hm(desde)}${desde.toDateString() !== ahora.toDateString() ? ' de ayer' : ''}`, '',
+    `👥 En el centro: ${c.dentro}${c.salida ? ` (${c.salida} de salida)` : ''} · 🏃 En abandono: ${c.ab.length}`);
+  const sec = (titulo, lineas) => { if (lineas.length) out.push('', titulo, ...lineas.map(l => '- ' + l)); };
+  // Abandonos abiertos
+  sec('🏃 ABANDONOS SIN VOLVER', c.ab.sort(porCama).map(n => { const a = abandonoAbierto(n);
+    return `${nombreNino(n)}${cama(n)} desde el ${cuandoAb(a)} (${tiempoFuera(a)})${a.policia ? '' : ' · ⚠ Policía sin avisar'}`; }));
+  // Lo que ha pasado en el turno
+  sec('🔴 SE HAN IDO EN EL TURNO', act.flatMap(n => (n.abandonos || []).filter(a => enTurno(fechaHoraDe(a.fecha, a.hora))).map(a => `${nombreNino(n)}${cama(n)} a las ${a.hora}${a.nota ? ' · ' + a.nota : ''}`)));
+  sec('🟢 HAN VUELTO EN EL TURNO', act.flatMap(n => (n.abandonos || []).filter(a => a.vuelta && enTurno(fechaHoraDe(a.vuelta, a.horaVuelta))).map(a => `${nombreNino(n)}${cama(n)} a las ${a.horaVuelta}`)));
+  sec('🟣 INGRESOS EN EL TURNO', D.ninos.filter(n => n.alta && enTurno(new Date(n.alta))).map(n => `${nombreNino(n)}${cama(n)}${n.procedencia ? ' · de ' + n.procedencia : ''}`));
+  sec('⚪ BAJAS DE HOY', D.ninos.filter(n => n.baja && n.fechaBaja === hoy).map(n => `${nombreNino(n)}${n.motivoBaja ? ' · ' + n.motivoBaja : ''}`));
+  // Salidas en curso
+  const grupos = new Map();
+  for (const s of D.salidas.filter(s => !s.vuelta && nino(s.ninoId) && !nino(s.ninoId).baja)) { const k = s.grupo || s.id; if (!grupos.has(k)) grupos.set(k, []); grupos.get(k).push(s); }
+  sec('🚶 DE SALIDA AHORA', [...grupos.values()].map(g => `${g[0].motivo || 'Salida'} desde las ${g[0].hora}${g[0].con ? ' con ' + g[0].con : ''}: ${g.map(s => nombreNino(nino(s.ninoId)) + cama(nino(s.ninoId))).join(', ')}`));
+  // Medicación
+  const med = [];
+  for (const x of D.tomas.filter(x => x.tratId === 'puntual' && enTurno(fechaHoraDe(x.fecha, x.hora)))) { const n = nino(x.ninoId); if (n) med.push(`Dado: ${nombreNino(n)}${cama(n)} · ${textoPuntual(x)} a las ${x.hora}${x.motivo ? ' (' + x.motivo + ')' : ''}`); }
+  const prog = tomasDelDia(hoy, act), minAhora = ahoraMin();
+  for (const t of prog.filter(t => !t.x && aMin(t.prog) < minAhora && enTurno(fechaHoraDe(hoy, t.prog)))) med.push(`⚠ Sin apuntar: ${nombreNino(t.n)}${cama(t.n)} · ${t.t.med} de las ${t.prog}`);
+  for (const t of prog.filter(t => !t.x && aMin(t.prog) >= minAhora)) med.push(`Pendiente: ${nombreNino(t.n)}${cama(t.n)} · ${t.t.med}${t.t.dosis ? ' ' + t.t.dosis : ''} a las ${t.prog}`);
+  sec('💊 MEDICACIÓN', med);
+  // Incidencias escritas en el turno
+  sec('⚠️ INCIDENCIAS', D.notas.filter(x => x.incidencia && enTurno(new Date(x.creado || `${x.fecha}T12:00`))).map(x => { const n = nino(x.ninoId), t = (x.texto || '').replace(/\s+/g, ' ').trim();
+    return `${n ? nombreNino(n) + cama(n) : 'General'}: ${t.length > 160 ? t.slice(0, 157) + '…' : t}`; }));
+  // Pendiente de la agenda (hoy lo que queda y mañana)
+  const man = addDays(hoy, 1);
+  sec('📅 PENDIENTE', D.recordatorios.filter(r => !r.hecho && (r.fecha === man || (r.fecha === hoy && (!r.hora || aMin(r.hora) >= minAhora)) || (r.fecha < hoy && r.fecha >= addDays(hoy, -7))))
+    .sort((a, b) => (a.fecha + (a.hora || '')).localeCompare(b.fecha + (b.hora || '')))
+    .map(r => { const n = r.ninoId && nino(r.ninoId); return `${r.fecha < hoy ? '⚠ atrasado ' + fmtNum(r.fecha) : r.fecha === hoy ? 'Hoy' : 'Mañana'}${r.hora ? ' ' + r.hora : ''} · ${r.titulo}${n ? ' (' + nombreNino(n) + ')' : ''}`; }));
+  if (out.length <= 5) out.push('', 'Sin novedades en el turno.');
+  return out.join('\n');
+}
+function abrirRelevo() {
+  const puedeCompartir = !!navigator.share;
+  let horas = Number(localStorage.getItem('relevo-horas')) || 8;
+  modal({
+    titulo: '🔁 Resumen para el relevo', ok: '📋 Copiar texto',
+    cuerpo: `<p class="muted" style="margin-top:0">Lo importante del turno para pasárselo a la compañera que entra. Sale de lo que has apuntado en la app; revísalo y añade lo que falte.</p>
+      <div class="field" style="max-width:280px"><label>Mi turno ha durado</label><select id="relevo-horas">${[6, 7, 8, 10, 12, 24].map(h => `<option value="${h}" ${h === horas ? 'selected' : ''}>las últimas ${h} horas</option>`).join('')}</select></div>
+      <textarea id="relevo-txt" style="min-height:300px;font-family:inherit"></textarea>
+      ${puedeCompartir ? '<div class="row" style="margin-top:12px"><button type="button" class="btn primary" id="relevo-compartir">📤 Compartir</button></div>' : ''}`,
+    alAbrir: dlg => {
+      const txt = dlg.querySelector('#relevo-txt'), sel = dlg.querySelector('#relevo-horas');
+      const pintar = () => { txt.value = textoRelevo(horas); };
+      sel.addEventListener('change', () => { horas = Number(sel.value); localStorage.setItem('relevo-horas', horas); pintar(); });
+      dlg.querySelector('#relevo-compartir')?.addEventListener('click', async () => {
+        try { await navigator.share({ text: txt.value }); dlg.close(); } catch (e) { if (e.name !== 'AbortError') toast('No se ha podido compartir. Usa «Copiar texto».'); }
+      });
+      pintar();
+    },
+    alAceptar: async dlg => {
+      const ok = await copiarTexto(dlg.querySelector('#relevo-txt').value);
+      toast(ok ? 'Relevo copiado: pégalo en Teams' : 'No se ha podido copiar; selecciónalo y cópialo a mano');
       return ok ? undefined : false;
     },
   });
@@ -2643,7 +2725,8 @@ function vAyuda() {
       <li>En el móvil puedes activar la <strong>huella</strong> en Ajustes → Seguridad.</li>
       <li>Guarda una <strong>copia</strong> a menudo (Ajustes → «Guardar copia»), sobre todo en el móvil: si se borran los datos de Chrome, se pierde lo que hay en él.</li>
       <li>Para pasar datos entre el ordenador y el móvil: «Guardar copia» en uno → pasa el archivo → «Abrir una copia…» → <strong>Combinar</strong> en el otro.</li></ul>`)}
-  ${s('📋 Parte de recuento para Teams', `<ol><li>En Inicio, <strong>«📋 Parte Teams»</strong>.</li><li>Escribe cuántos menores hay en la hora que toca (sale marcada como «ahora»). «Repetir el último número» copia el de la hora anterior.</li><li>Los <strong>abandonos</strong> sin vuelta salen solos, con el día y la hora en que se fueron.</li><li>Debajo de cada hora puedes poner notas (🟣 ingresos, 🔴 abandonos, 🟢 reingresos). <strong>«✨ Poner lo que ha pasado»</strong> las escribe sola con lo que tienes apuntado en la app entre la hora anterior y esa.</li><li><strong>«Copiar texto»</strong> y pégalo en Teams (en el móvil, «Compartir» → Teams).</li></ol><p class="muted">Los números se quedan guardados: en la siguiente hora abres el parte y solo añades el nuevo. El parte va de 07:00 a 05:00 del día siguiente. El nombre del centro sale de Ajustes.</p>`)}
+  ${s('📋 Parte de recuento para Teams', `<ol><li>En Inicio, <strong>«📋 Parte Teams»</strong>.</li><li>Escribe cuántos menores hay en la hora que toca (sale marcada como «ahora»). «Repetir el último número» copia el de la hora anterior.</li><li>Los <strong>abandonos</strong> sin vuelta salen solos, con el día y la hora en que se fueron.</li><li>Debajo de cada hora puedes poner notas (🟣 ingresos, 🔴 abandonos, 🟢 reingresos). <strong>«✨ Poner lo que ha pasado»</strong> las escribe sola con lo que tienes apuntado en la app entre la hora anterior y esa.</li><li><strong>«Copiar texto»</strong> y pégalo en Teams (en el móvil, «Compartir» → Teams).</li></ol><p class="muted">Los números se quedan guardados: en la siguiente hora abres el parte y solo añades el nuevo. El parte va de 07:00 a 05:00 del día siguiente. El nombre del centro sale de Ajustes.</p><p><strong>Aviso a las horas del parte:</strong> en Ajustes → Avisos, marca «Horas del parte de Teams». A cada hora te avisa y, al tocar el aviso, se abre el parte.</p>`)}
+  ${s('🔁 Resumen para el relevo', `<p>En Inicio, <strong>«🔁 Relevo»</strong>. Prepara un texto con lo importante de tu turno para la compañera que entra: cuántos hay, quién está en abandono, quién se ha ido o ha vuelto, ingresos, quién está de salida, medicación dada y pendiente, incidencias y citas de hoy y mañana.</p><p>Elige cuántas horas ha durado tu turno, revisa el texto, añade lo que falte y cópialo en Teams.</p>`)}
   ${s('📤 Pasar los niños a una compañera', `<ol><li>Ajustes → Copias de seguridad → <strong>«📤 Pasar los niños a una compañera»</strong>.</li><li>Elige qué pasar (las fichas con fotos van siempre; el diario y tus notas solo si lo marcas) y pon una <strong>contraseña solo para ese archivo</strong>, distinta de la tuya.</li><li>Dale el archivo y, por otro lado, la contraseña.</li><li>Ella crea su cuaderno con su contraseña y va a Ajustes → <strong>«Abrir una copia»</strong>. Los niños se añaden a lo suyo; <strong>no se lleva tu contraseña ni tus ajustes</strong>.</li></ol><p class="muted">Son datos de menores: que coordinación lo sepa, y borra el archivo de Descargas cuando ella lo tenga.</p>`)}
   ${s('☁️ Guardar en la nube (Google Drive)', `<ol>
       <li>En <strong>Ajustes → «☁️ Guardar en la nube»</strong>, pulsa <strong>«Activar con mi cuenta de Google»</strong>, entra con tu cuenta y da permiso.</li>
@@ -3269,6 +3352,8 @@ const ACCIONES = {
   abrirNino: d => irANino(d.id, d.tab),
   tab: d => { S.tab = d.tab; S.filtroEtiqueta = ''; render(); },
   filtroNinos: d => { S.filtroNinos = d.f; render(); },
+  relevo: () => abrirRelevo(),
+  abPolicia: d => { const n = nino(d.id), x = n && abandonoAbierto(n); if (x) { x.policia = true; guardar(); render(); toast('Apuntado: Policía avisada'); } },
   ordenNinos: d => { S.ordenNinos = d.o; render(); },
   parte: () => abrirParte(),
   recFotos: () => { D.ajustes.recFotos = !D.ajustes.recFotos; guardar(); render(); },
