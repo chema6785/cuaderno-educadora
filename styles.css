@@ -661,3 +661,4 @@ img.avatar, .med-foto, .rec-foto img, .cara img { object-position: 50% 22%; }
 .parte-h.ahora span { color: var(--teal-dark); font-weight: 700; }
 .parte-h.ahora input { border-color: var(--teal); background: #f2faf8; }
 @media (max-width: 600px) { .parte-horas { grid-template-columns: repeat(3, 1fr); } }
+.parte-h.sel input { box-shadow: 0 0 0 2px var(--teal); }

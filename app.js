@@ -2,7 +2,7 @@
 /* Cuaderno Educadora — interfaz. Todo el estado vive en `D` y se guarda cifrado vía window.api. */
 
 // ======================= Constantes =======================
-const VERSION_APP = '1.33.0'; // igual que package.json (preparar-web.js lo comprueba)
+const VERSION_APP = '1.34.0'; // igual que package.json (preparar-web.js lo comprueba)
 const ETIQUETAS = ['Conducta', 'Escuela', 'Salud', 'Emocional', 'Familia', 'Idioma', 'Convivencia', 'Logro', 'Ocio', 'Documentación'];
 const ANIMOS = {
   1: { face: '😢', txt: 'Muy mal' },
@@ -2127,16 +2127,30 @@ function horaParteActual(ahora = new Date()) {
   return HORAS_PARTE.reduce((x, h) => Math.abs(minHP(h) - m) < Math.abs(minHP(x) - m) ? h : x); // la más cercana
 }
 const parteDe = f => D.partes.find(p => p.fecha === f);
+// Momento real (fecha y hora) de cada casilla del parte: 03:00 y 05:00 son ya del día siguiente
+const momentoHP = (f, h) => `${minHP(h) >= 24 * 60 ? addDays(f, 1) : f}T${h}`;
+function eventosParte(f, h) {
+  const i = HORAS_PARTE.indexOf(h);
+  const desde = i > 0 ? momentoHP(f, HORAS_PARTE[i - 1]) : `${f}T05:00`, hasta = momentoHP(f, h);
+  const dentro = (fe, ho) => { if (!fe || !ho) return false; const m = `${fe}T${ho}`; return m > desde && m <= hasta; };
+  const lineas = [];
+  const ingresos = D.ninos.filter(n => n.alta && (x => x > desde && x <= hasta)(n.alta.slice(0, 16)));
+  if (ingresos.length) lineas.push(`🟣${ingresos.length} ${ingresos.length === 1 ? 'nuevo ingreso' : 'nuevos ingresos'}`);
+  const abs = D.ninos.flatMap(n => (n.abandonos || []).filter(x => dentro(x.fecha, x.hora)));
+  if (abs.length) lineas.push(`🔴${abs.length} ${abs.length === 1 ? 'abandono' : 'abandonos'}`);
+  for (const n of D.ninos) for (const x of n.abandonos || []) if (x.vuelta && dentro(x.vuelta, x.horaVuelta)) lineas.push(`🟢Reingreso ${nombreNino(n)} ${x.horaVuelta.replace(':', '.')}h`);
+  return lineas;
+}
 function cuentaCentro() {
   const act = D.ninos.filter(n => !n.baja);
   const ab = act.filter(n => abandonoAbierto(n));
   return { dentro: act.length - ab.length, salida: act.filter(n => !abandonoAbierto(n) && salidaAbierta(n)).length, ab };
 }
-function textoParte(f, horas) {
+function textoParte(f, horas, notas = {}) {
   const cent = (D.ajustes.centro || '').trim();
   const cab = !cent ? 'CENTRO' : /^centro\b/i.test(cent) ? cent.toUpperCase() : 'CENTRO ' + cent.toUpperCase();
-  let primera = true;
-  const lineas = HORAS_PARTE.map(h => { const v = horas[h]; if (v === undefined || v === '') return `${h}:`; const t = `${h}: ${v}${primera ? ' menores' : ''}`; primera = false; return t; });
+  const lineas = HORAS_PARTE.flatMap(h => { const v = horas[h], nota = (notas[h] || '').trim();
+    return [v === undefined || v === '' ? `${h}:` : `${h}: ${v} menores`, ...(nota ? nota.split(/\r?\n/) : [])]; });
   const ab = cuentaCentro().ab.map(n => abandonoAbierto(n)).map(a => ({ a, n: D.ninos.find(x => (x.abandonos || []).includes(a)) }))
     .sort((x, y) => (x.a.fecha + x.a.hora).localeCompare(y.a.fecha + y.a.hora));
   return [cab, fmtNum(f), ...lineas, `ABANDONOS: ${ab.length}`,
@@ -2156,12 +2170,31 @@ function abrirParteTeams() {
         <input type="number" inputmode="numeric" min="0" data-h="${h}" value="${esc(p.horas[h] ?? '')}" placeholder="—"></label>`).join('')}</div>
       ${actual ? `<div class="row" style="margin:8px 0 12px"><button type="button" class="btn small" id="parte-rellenar">Poner ${c.dentro} a las ${actual}</button>
         ${HORAS_PARTE.some(h => p.horas[h] !== undefined && p.horas[h] !== '') ? `<button type="button" class="btn small" id="parte-repetir">Repetir el último número</button>` : ''}</div>` : ''}
+      <div class="field" style="margin-bottom:10px"><label>Notas debajo de las <span id="parte-nota-h">${actual || '07:00'}</span> <span class="muted tiny">(toca otra hora para cambiar)</span></label>
+        <textarea id="parte-nota" style="min-height:64px" placeholder="🟣7 nuevos ingresos&#10;🔴2 abandonos&#10;🟢Reingreso … 16.25h"></textarea>
+        <div class="row" style="margin-top:6px;align-items:center"><button type="button" class="btn small" id="parte-eventos">✨ Poner lo que ha pasado (según la app)</button><span class="muted tiny" id="parte-eventos-info"></span></div></div>
       <textarea id="parte-txt" style="min-height:260px;font-family:inherit"></textarea>
       <p class="muted tiny" style="margin:6px 0 0">Puedes retocar el texto antes de copiarlo.</p>
       ${puedeCompartir ? '<div class="row" style="margin-top:12px"><button type="button" class="btn primary" id="parte-compartir">📤 Compartir</button></div>' : ''}`,
     alAbrir: dlg => {
       const txt = dlg.querySelector('#parte-txt');
-      const pintar = () => { txt.value = textoParte(f, p.horas); };
+      p.notas ||= {};
+      let sel = actual || '07:00';
+      const pintar = () => { txt.value = textoParte(f, p.horas, p.notas); };
+      const notaEl = dlg.querySelector('#parte-nota');
+      const elegir = h => {
+        sel = h; dlg.querySelector('#parte-nota-h').textContent = h; notaEl.value = p.notas[h] || '';
+        dlg.querySelectorAll('.parte-h').forEach(l => l.classList.toggle('sel', l.querySelector('input').dataset.h === h));
+        const ev = eventosParte(f, h); dlg.querySelector('#parte-eventos-info').textContent = ev.length ? ev.join(' · ') : 'La app no tiene nada apuntado en ese rato.';
+        dlg.querySelector('#parte-eventos').disabled = !ev.length;
+      };
+      notaEl.addEventListener('input', () => { if (notaEl.value.trim()) p.notas[sel] = notaEl.value; else delete p.notas[sel]; p.mod = new Date().toISOString(); guardar(); pintar(); });
+      dlg.querySelector('#parte-eventos').addEventListener('click', () => {
+        const ev = eventosParte(f, sel).filter(l => !(notaEl.value || '').includes(l));
+        notaEl.value = [notaEl.value.trim(), ...ev].filter(Boolean).join('\n'); notaEl.dispatchEvent(new Event('input'));
+      });
+      dlg.querySelectorAll('[data-h]').forEach(i => i.addEventListener('focus', () => elegir(i.dataset.h)));
+      elegir(sel);
       const fijar = (h, v) => { if (v === '' || v === null) delete p.horas[h]; else p.horas[h] = String(v); p.mod = new Date().toISOString(); guardar(); };
       dlg.querySelectorAll('[data-h]').forEach(i => i.addEventListener('input', () => { fijar(i.dataset.h, i.value.trim()); pintar(); }));
       const poner = v => { const i = dlg.querySelector(`[data-h="${actual}"]`); i.value = v; fijar(actual, v); pintar(); };
@@ -2318,11 +2351,15 @@ function leerTeams(texto) {
   const abandonos = [];
   const bloque = /abandonos?\s*:?[^\n]*\n([\s\S]*)/i.exec(texto);
   if (bloque) for (const l of bloque[1].split(/\r?\n/)) {
-    const a = /^\s*\d+\s*[.)-]\s*(.+?)\s+(?:desde|el|-)\s+(\d{1,2}\s*\/\s*\d{1,2}\s*\/\s*\d{2,4})(?:\s+a\s+las\s+(\d{1,2}[:.]\d{2}))?/i.exec(l);
+    const a = /^\s*\d+\s*[.)-]\s*(.+?)\s+(?:desde(?:\s+el)?|el|-)\s+(\d{1,2}\s*\/\s*\d{1,2}\s*\/\s*\d{2,4})(?:\s+a\s+las\s+(\d{1,2}[:.]\d{2}))?/i.exec(l);
     if (a) abandonos.push({ nombre: a[1].trim(), fecha: fechaDeTexto(a[2]), hora: (a[3] || '').replace('.', ':') });
     else if (/^\s*\[\d/.test(l)) break; // empieza otro mensaje
   }
-  return { fichas, abandonos };
+  // «🟢Reingreso Ismael El Yebiri 16.25h»
+  const reingresos = [];
+  for (const m of texto.matchAll(/reingreso\s+(?:de(?:l)?\s+(?:menor\s+)?)?([^\n\d]+?)\s+(\d{1,2})[:.](\d{2})\s*h?/gi))
+    reingresos.push({ nombre: m[1].trim(), hora: `${m[2].padStart(2, '0')}:${m[3]}` });
+  return { fichas, abandonos, reingresos };
 }
 // Busca un niño del cuaderno por nombre (sin tildes, mayúsculas ni orden de palabras)
 function buscarPorNombre(nombre) {
@@ -2332,11 +2369,11 @@ function buscarPorNombre(nombre) {
   return c.length === 1 ? c[0] : null;
 }
 function abrirPegarTeams() {
-  let res = { fichas: [], abandonos: [] }, foto = null;
+  let res = { fichas: [], abandonos: [], reingresos: [] }, foto = null;
   const existe = n => n.nombre && !!buscarPorNombre(n.nombre);
   const pintar = dlg => {
     const v = dlg.querySelector('#teams-vista');
-    if (!res.fichas.length && !res.abandonos.length) { v.innerHTML = '<p class="muted">Cuando pegues el texto, aquí verás lo que la app ha entendido.</p>'; return; }
+    if (!res.fichas.length && !res.abandonos.length && !res.reingresos.length) { v.innerHTML = '<p class="muted">Cuando pegues el texto, aquí verás lo que la app ha entendido.</p>'; return; }
     const fichas = res.fichas.map(n => `<div class="card" style="padding:12px 14px;margin-top:10px">
       <strong>${esc(n.nombre || '(sin nombre)')}</strong> ${existe(n) ? '<span class="chip amber">Ya existe: no se creará</span>' : '<span class="chip teal">Nueva ficha</span>'}
       <dl style="margin-top:8px">${[['Fecha de nacimiento', textoNacimiento(n)], ['Lugar de nacimiento', [n.lugarNacimiento, n.pais].filter(Boolean).join(', ')],
@@ -2351,7 +2388,13 @@ function abrirPegarTeams() {
       if (abandonoAbierto(n)) return `<p class="muted tiny" style="margin:6px 0">${esc(n.nombre)} — ya tiene apuntado un abandono sin vuelta (desde ${esc(cuandoAb(abandonoAbierto(n)))}).</p>`;
       return `<label class="check"><input type="checkbox" data-ab="${i}" checked> Apuntar el abandono de <strong>${esc(n.nombre)}</strong> el ${esc(cuando)}</label>`;
     }).join('') : '';
-    v.innerHTML = fichas + ab;
+    const re = res.reingresos.length ? `<div class="section-label" style="margin-top:16px">Reingresos en el mensaje</div>` + res.reingresos.map((x, i) => {
+      const n = buscarPorNombre(x.nombre);
+      if (!n) return `<p class="muted tiny" style="margin:6px 0">${esc(x.nombre)} (${esc(x.hora)}) — no está en tu cuaderno.</p>`;
+      if (!abandonoAbierto(n)) return `<p class="muted tiny" style="margin:6px 0">${esc(n.nombre)} — no tiene ningún abandono abierto.</p>`;
+      return `<label class="check"><input type="checkbox" data-re="${i}" checked> Marcar que <strong>${esc(n.nombre)}</strong> ha vuelto a las ${esc(x.hora)}</label>`;
+    }).join('') : '';
+    v.innerHTML = fichas + ab + re;
     const nuevas = res.fichas.filter(n => !existe(n)).length;
     dlg.querySelector('#teams-foto-nota').textContent = !foto ? '' : nuevas === 1 ? 'Esta foto se pondrá en la ficha nueva.' : nuevas > 1 ? 'Hay varias fichas: la foto no se pondrá (pégala luego en «Editar ficha»).' : 'Pega también el texto del ingreso.';
   };
@@ -2373,9 +2416,11 @@ function abrirPegarTeams() {
     alAceptar: dlg => {
       const nuevas = res.fichas.filter(n => !existe(n));
       const salidas = [...dlg.querySelectorAll('[data-ab]:checked')].map(c => res.abandonos[c.dataset.ab]);
-      if (!nuevas.length && !salidas.length) { toast(res.fichas.length ? 'Esos niños ya existen' : 'No se ha encontrado ningún dato. Revisa el texto pegado.'); return false; }
+      const vueltas = [...dlg.querySelectorAll('[data-re]:checked')].map(c => res.reingresos[c.dataset.re]);
+      for (const x of vueltas) { const n = buscarPorNombre(x.nombre), ab = n && abandonoAbierto(n); if (ab) { ab.vuelta = hoyISO(); ab.horaVuelta = x.hora; ab.notaVuelta = 'Reingreso (parte de Teams)'; } }
+      if (!nuevas.length && !salidas.length && !vueltas.length) { toast(res.fichas.length ? 'Esos niños ya existen' : 'No se ha encontrado ningún dato. Revisa el texto pegado.'); return false; }
       if (foto && nuevas.length === 1) { nuevas[0].foto = foto; nuevas[0].fechaFoto = hoyISO(); }
-      for (const n of nuevas) { n.fechaLlegada ||= hoyISO(); D.ninos.push(n); }
+      for (const n of nuevas) { n.fechaLlegada ||= hoyISO(); n.alta = `${hoyISO()}T${ahoraHM()}`; D.ninos.push(n); }
       for (const a of salidas) {
         const n = buscarPorNombre(a.nombre); if (!n || n.baja || abandonoAbierto(n)) continue;
         (n.abandonos ||= []).push({ id: uid(), fecha: a.fecha || hoyISO(), hora: a.hora || '', nota: 'Apuntado desde el parte de Teams' });
@@ -2384,6 +2429,7 @@ function abrirPegarTeams() {
       const partes = [];
       if (nuevas.length) partes.push(nuevas.length === 1 ? '1 ficha creada' : `${nuevas.length} fichas creadas`);
       if (salidas.length) partes.push(salidas.length === 1 ? '1 abandono apuntado' : `${salidas.length} abandonos apuntados`);
+      if (vueltas.length) partes.push(vueltas.length === 1 ? '1 reingreso' : `${vueltas.length} reingresos`);
       toast(partes.join(' · '));
       if (nuevas.length === 1 && !salidas.length) irANino(nuevas[0].id, 'ficha'); else { S.view = 'ninos'; render(); }
     },
@@ -2596,7 +2642,7 @@ function vAyuda() {
       <li>En el móvil puedes activar la <strong>huella</strong> en Ajustes → Seguridad.</li>
       <li>Guarda una <strong>copia</strong> a menudo (Ajustes → «Guardar copia»), sobre todo en el móvil: si se borran los datos de Chrome, se pierde lo que hay en él.</li>
       <li>Para pasar datos entre el ordenador y el móvil: «Guardar copia» en uno → pasa el archivo → «Abrir una copia…» → <strong>Combinar</strong> en el otro.</li></ul>`)}
-  ${s('📋 Parte de recuento para Teams', `<ol><li>En Inicio, <strong>«📋 Parte Teams»</strong>.</li><li>Escribe cuántos menores hay en la hora que toca (sale marcada como «ahora»). «Repetir el último número» copia el de la hora anterior.</li><li>Los <strong>abandonos</strong> sin vuelta salen solos, con el día y la hora en que se fueron.</li><li><strong>«Copiar texto»</strong> y pégalo en Teams (en el móvil, «Compartir» → Teams).</li></ol><p class="muted">Los números se quedan guardados: en la siguiente hora abres el parte y solo añades el nuevo. El parte va de 07:00 a 05:00 del día siguiente. El nombre del centro sale de Ajustes.</p>`)}
+  ${s('📋 Parte de recuento para Teams', `<ol><li>En Inicio, <strong>«📋 Parte Teams»</strong>.</li><li>Escribe cuántos menores hay en la hora que toca (sale marcada como «ahora»). «Repetir el último número» copia el de la hora anterior.</li><li>Los <strong>abandonos</strong> sin vuelta salen solos, con el día y la hora en que se fueron.</li><li>Debajo de cada hora puedes poner notas (🟣 ingresos, 🔴 abandonos, 🟢 reingresos). <strong>«✨ Poner lo que ha pasado»</strong> las escribe sola con lo que tienes apuntado en la app entre la hora anterior y esa.</li><li><strong>«Copiar texto»</strong> y pégalo en Teams (en el móvil, «Compartir» → Teams).</li></ol><p class="muted">Los números se quedan guardados: en la siguiente hora abres el parte y solo añades el nuevo. El parte va de 07:00 a 05:00 del día siguiente. El nombre del centro sale de Ajustes.</p>`)}
   ${s('📤 Pasar los niños a una compañera', `<ol><li>Ajustes → Copias de seguridad → <strong>«📤 Pasar los niños a una compañera»</strong>.</li><li>Elige qué pasar (las fichas con fotos van siempre; el diario y tus notas solo si lo marcas) y pon una <strong>contraseña solo para ese archivo</strong>, distinta de la tuya.</li><li>Dale el archivo y, por otro lado, la contraseña.</li><li>Ella crea su cuaderno con su contraseña y va a Ajustes → <strong>«Abrir una copia»</strong>. Los niños se añaden a lo suyo; <strong>no se lleva tu contraseña ni tus ajustes</strong>.</li></ol><p class="muted">Son datos de menores: que coordinación lo sepa, y borra el archivo de Descargas cuando ella lo tenga.</p>`)}
   ${s('☁️ Guardar en la nube (Google Drive)', `<ol>
       <li>En <strong>Ajustes → «☁️ Guardar en la nube»</strong>, pulsa <strong>«Activar con mi cuenta de Google»</strong>, entra con tu cuenta y da permiso.</li>
@@ -3058,7 +3104,7 @@ function abrirFormNino(existente, inicial = {}) {
       const leer = sel => [...dlg.querySelectorAll(sel + ' .li')].map(li => Object.fromEntries([...li.querySelectorAll('[data-k]')].map(i => [i.dataset.k, i.value.trim()])));
       n.contactos = leer('#contactos').filter(c => c.nombre || c.telefono);
       n.documentos = leer('#documentos');
-      if (existente) Object.assign(existente, n); else D.ninos.push(n);
+      if (existente) Object.assign(existente, n); else { n.alta = `${hoyISO()}T${ahoraHM()}`; D.ninos.push(n); }
       guardar(); toast(existente ? 'Ficha actualizada' : 'Ficha creada');
       irANino(n.id, existente ? S.tab : 'ficha');
       if (!existente) setTimeout(() => abrirMensajeTeams(n, true), 50);
