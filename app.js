@@ -2,7 +2,7 @@
 /* Cuaderno Educadora — interfaz. Todo el estado vive en `D` y se guarda cifrado vía window.api. */
 
 // ======================= Constantes =======================
-const VERSION_APP = '1.36.1'; // igual que package.json (preparar-web.js lo comprueba)
+const VERSION_APP = '1.36.2'; // igual que package.json (preparar-web.js lo comprueba)
 const ETIQUETAS = ['Conducta', 'Escuela', 'Salud', 'Emocional', 'Familia', 'Idioma', 'Convivencia', 'Logro', 'Ocio', 'Documentación'];
 const ANIMOS = {
   1: { face: '😢', txt: 'Muy mal' },
@@ -559,8 +559,8 @@ function vInicio() {
           <td>${esc(nombreNino(n))}</td><td>${esc(d.tipo)}</td>
           <td><span class="chip ${vencido ? 'coral' : 'amber'}">${vencido ? 'Caducado' : 'Caduca'} ${fmtFecha(d.caducidad)}</span></td></tr>`).join('')}</table></div>` : ''}
       <div class="card">
-        <div class="card-title"><h2>Sin nota hoy</h2><span class="muted tiny">${sinNotaHoy.length} de ${activos.length}</span></div>
-        ${sinNotaHoy.length ? sinNotaHoy.map(n => `<div class="rem" data-action="abrirNino" data-id="${n.id}" style="cursor:pointer">${avatar(n, 'sm')}<div class="what">${esc(nombreNino(n))}</div><span class="muted tiny">${ultimoAnimo(n.id)}</span></div>`).join('')
+        <div class="card-title plegable" data-action="plegarSinNota" title="Desplegar o plegar"><h2>${localStorage.getItem('sinnota-abierta') === '1' ? '▾' : '▸'} Sin nota hoy</h2><span class="muted tiny">${sinNotaHoy.length} de ${activos.length}</span></div>
+        ${localStorage.getItem('sinnota-abierta') !== '1' ? '' : sinNotaHoy.length ? sinNotaHoy.map(n => `<div class="rem" data-action="abrirNino" data-id="${n.id}" style="cursor:pointer">${avatar(n, 'sm')}<div class="what">${esc(nombreNino(n))}</div><span class="muted tiny">${ultimoAnimo(n.id)}</span></div>`).join('')
           : `<div class="empty">${activos.length ? 'Has escrito de todos hoy ✓' : 'Añade el primer niño desde «Niños».'}</div>`}
       </div>
     </div>
@@ -3358,6 +3358,7 @@ const ACCIONES = {
   tab: d => { S.tab = d.tab; S.filtroEtiqueta = ''; render(); },
   filtroNinos: d => { S.filtroNinos = d.f; render(); },
   relevo: () => abrirRelevo(),
+  plegarSinNota: () => { localStorage.setItem('sinnota-abierta', localStorage.getItem('sinnota-abierta') === '1' ? '0' : '1'); render(); },
   abPolicia: d => { const n = nino(d.id), x = n && abandonoAbierto(n); if (x) { x.policia = true; guardar(); render(); toast('Apuntado: Policía avisada'); } },
   ordenNinos: d => { S.ordenNinos = d.o; render(); },
   parte: () => abrirParte(),

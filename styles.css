@@ -663,3 +663,4 @@ img.avatar, .med-foto, .rec-foto img, .cara img { object-position: 50% 22%; }
 @media (max-width: 600px) { .parte-horas { grid-template-columns: repeat(3, 1fr); } }
 .parte-h.sel input { box-shadow: 0 0 0 2px var(--teal); }
 .ab-aviso { background: #fdecea; color: #a5332a; border-radius: 10px; padding: 7px 11px; margin: 0 0 8px; font-size: 14px; font-weight: 600; }
+.card-title.plegable { cursor: pointer; user-select: none; margin-bottom: 0; }
