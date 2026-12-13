@@ -619,3 +619,22 @@ img.avatar, .med-foto, .rec-foto img, .cara img { object-position: 50% 22%; }
 @media (max-width: 600px) { .view-head .actions { flex-wrap: wrap; } .view-head .actions .btn { flex: 1 1 auto; } }
 .ab-btn-vuelto { background: #fdf0ec; border-color: #f1c3b6; color: var(--coral); font-weight: 600; }
 @media (max-width: 600px) { .kid-head .actions { flex-wrap: wrap; } }
+
+/* Selector de niños (salidas / abandonos) */
+.sel-barra { display: flex; gap: 8px; align-items: center; margin: 12px 0 8px; flex-wrap: wrap; }
+.sel-barra .sel-buscar { flex: 1; min-width: 140px; }
+.sel-ninos { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 8px; max-height: 46vh; overflow-y: auto; padding: 2px; }
+.sel-nino { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 8px 4px; border: 2px solid var(--line); border-radius: 12px; background: #fff; font: inherit; cursor: pointer; position: relative; }
+.sel-nino img, .sel-nino .sel-ini { width: 44px; height: 44px; border-radius: 50%; object-fit: cover; object-position: 50% 22%; display: grid; place-items: center; color: #fff; font-weight: 650; }
+.sel-nino b { font-size: 13px; }
+.sel-nino span { font-size: 12px; line-height: 1.2; text-align: center; overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.sel-nino i { font-style: normal; font-size: 10.5px; color: var(--coral); }
+.sel-nino.on { border-color: var(--teal); background: #e3f1ee; }
+.sel-nino.on::after { content: '✓'; position: absolute; top: 4px; right: 6px; color: var(--teal); font-weight: 800; }
+.sel-nino.ocupado { opacity: .45; cursor: default; }
+/* Salidas en Inicio */
+.sal-inicio { border-left: 4px solid var(--teal); }
+.sal-grupo + .sal-grupo { border-top: 1px solid var(--line); margin-top: 10px; padding-top: 10px; }
+.sal-cab { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 6px; }
+.sal-fila { display: flex; align-items: center; gap: 8px; padding: 4px 0; }
+.rec-salida { color: var(--teal); font-size: 11px; }
