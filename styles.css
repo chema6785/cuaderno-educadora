@@ -699,3 +699,5 @@ img.avatar, .med-foto, .rec-foto img, .cara img { object-position: 50% 22%; }
   .t-tipo { font-size: 18px; justify-content: center; margin-top: 4px; }
   .grid2 > .card + .card { margin-top: 14px; }
 }
+.t-sem { cursor: pointer; } .t-sem:hover td { background: var(--sand); }
+.t-obj-mes { margin-top: 6px; cursor: pointer; padding: 6px 8px; border-radius: 8px; margin-left: -8px; } .t-obj-mes:hover { background: var(--sand); }

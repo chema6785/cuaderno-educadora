@@ -2,7 +2,7 @@
 /* Cuaderno Educadora — interfaz. Todo el estado vive en `D` y se guarda cifrado vía window.api. */
 
 // ======================= Constantes =======================
-const VERSION_APP = '1.38.0'; // igual que package.json (preparar-web.js lo comprueba)
+const VERSION_APP = '1.38.1'; // igual que package.json (preparar-web.js lo comprueba)
 const ETIQUETAS = ['Conducta', 'Escuela', 'Salud', 'Emocional', 'Familia', 'Idioma', 'Convivencia', 'Logro', 'Ocio', 'Documentación'];
 const ANIMOS = {
   1: { face: '😢', txt: 'Muy mal' },
@@ -985,7 +985,39 @@ const TIPOS_TURNO = {
   N: { n: 'Noche', ico: '🌙', c: 't-n', horas: true }, X: { n: 'Otro horario', ico: '🕘', c: 't-x', horas: true },
   L: { n: 'Libre', ico: '🏖️', c: 't-l' }, V: { n: 'Vacaciones', ico: '✈️', c: 't-v' }, B: { n: 'Baja / permiso', ico: '🩺', c: 't-b' },
 };
-const CFG_TURNOS_DEF = { M: { ini: '07:00', fin: '15:00' }, T: { ini: '15:00', fin: '23:00' }, N: { ini: '23:00', fin: '07:00' }, X: { ini: '09:00', fin: '17:00' }, horasSemana: 37.5 };
+const CFG_TURNOS_DEF = { M: { ini: '07:00', fin: '15:00' }, T: { ini: '15:00', fin: '23:00' }, N: { ini: '23:00', fin: '07:00' }, X: { ini: '09:00', fin: '17:00' }, horasSemana: 38.5 };
+// Objetivo de horas: el de cada semana/mes se puede cambiar a mano (D.ajustes.turnos.semanas / .meses);
+// si no, se calcula: horas semanales, menos 1/5 por cada día de vacaciones o baja de lunes a viernes.
+const esVB = f => ['V', 'B'].includes(turnoDia(f)?.tipo);
+function objSemana(l) {
+  const c = cfgTurnos(), x = c.semanas?.[l];
+  if (x != null) return x;
+  const o = Number(c.horasSemana) || 0;
+  return Math.max(0, o - [0, 1, 2, 3, 4].filter(i => esVB(addDays(l, i))).length * o / 5);
+}
+function objMes(ym) {
+  const c = cfgTurnos(), x = c.meses?.[ym];
+  if (x != null) return x;
+  const [y, m] = ym.split('-').map(Number), dias = new Date(y, m, 0).getDate(), porDia = (Number(c.horasSemana) || 0) / 5;
+  let h = 0; for (let i = 0; i < dias; i++) { const f = addDays(`${ym}-01`, i); if (!esFinde(f) && !esVB(f)) h += porDia; }
+  return Math.round(h * 100) / 100;
+}
+const difH = (h, obj) => Math.abs(h - obj) < 0.01 ? '<span class="muted">✓ justo</span>' : `<span style="color:${h > obj ? 'var(--coral)' : 'var(--muted)'}">${h > obj ? '+' : '−'}${fmtH(Math.abs(h - obj))}</span>`;
+function editarObjetivo(tipo, clave, titulo, actual, auto) {
+  modal({
+    titulo: '🎯 ' + titulo, ok: 'Guardar',
+    cuerpo: `<div class="field" style="max-width:240px"><label>Horas que te tocan</label><input type="number" name="h" step="0.5" min="0" value="${actual}"></div>
+      <p class="muted tiny">Calculado automáticamente: ${fmtH(auto)} (según tus horas semanales, quitando vacaciones y bajas).</p>
+      ${(cfgTurnos()[tipo] || {})[clave] != null ? '<button type="button" class="btn small" id="obj-auto">↺ Volver al automático</button>' : ''}`,
+    alAbrir: dlg => dlg.querySelector('#obj-auto')?.addEventListener('click', () => { const t = D.ajustes.turnos ||= {}; if (t[tipo]) delete t[tipo][clave]; guardar(); dlg.close(); render(); toast('Objetivo automático'); }),
+    alAceptar: dlg => {
+      const v = Number(String(dlg.querySelector('[name=h]').value).replace(',', '.'));
+      if (!(v >= 0)) { toast('Pon un número de horas'); return false; }
+      const t = D.ajustes.turnos ||= {}; (t[tipo] ||= {})[clave] = v;
+      guardar(); render(); toast('Objetivo guardado');
+    },
+  });
+}
 const cfgTurnos = () => { const c = D.ajustes.turnos || {}; return { ...CFG_TURNOS_DEF, ...c, M: { ...CFG_TURNOS_DEF.M, ...c.M }, T: { ...CFG_TURNOS_DEF.T, ...c.T }, N: { ...CFG_TURNOS_DEF.N, ...c.N }, X: { ...CFG_TURNOS_DEF.X, ...c.X } }; };
 // Si hay dos del mismo día (dos aparatos a la vez), manda el último cambiado
 const turnoDia = f => D.turnos.filter(t => t.fecha === f).sort((a, b) => (b.mod || '').localeCompare(a.mod || ''))[0] || null;
@@ -1012,10 +1044,10 @@ function vTurnos() {
   const semanas = []; for (let l = lunesDe(ini); l <= fin; l = addDays(l, 7)) semanas.push(l);
   const objetivo = Number(c.horasSemana) || 0;
   // Los días de vacaciones o baja entre semana restan su parte del objetivo
-  const objSemana = l => Math.max(0, objetivo - [0, 1, 2, 3, 4].filter(i => ['V', 'B'].includes(turnoDia(addDays(l, i))?.tipo)).length * objetivo / 5);
   const filaSemana = l => { const obj = objSemana(l), h = horasEntre(l, addDays(l, 6)), dif = h - obj, actual = hoy >= l && hoy <= addDays(l, 6);
-    return `<tr${actual ? ' class="t-sem-actual"' : ''}><td>${fmtNum(l).slice(0, 5)} – ${fmtNum(addDays(l, 6)).slice(0, 5)}${actual ? ' <span class="chip teal">esta</span>' : ''}</td><td><strong>${fmtH(h)}</strong></td>
-      <td>${!D.turnos.some(t => t.fecha >= l && t.fecha <= addDays(l, 6)) ? '<span class="muted">sin apuntar</span>' : objetivo ? (Math.abs(dif) < 0.01 ? '<span class="muted">✓ justo</span>' : `<span style="color:${dif > 0 ? 'var(--coral)' : 'var(--muted)'}">${dif > 0 ? '+' : '−'}${fmtH(Math.abs(dif))}</span>`) + (obj !== objetivo ? ` <span class="muted tiny">(objetivo ${fmtH(obj)})</span>` : '') : ''}</td></tr>`; };
+    const manual = c.semanas?.[l] != null;
+    return `<tr class="t-sem${actual ? ' t-sem-actual' : ''}" data-action="turnoObjSemana" data-l="${l}" title="Toca para cambiar el objetivo de esta semana"><td>${fmtNum(l).slice(0, 5)} – ${fmtNum(addDays(l, 6)).slice(0, 5)}${actual ? ' <span class="chip teal">esta</span>' : ''}</td><td><strong>${fmtH(h)}</strong></td>
+      <td>${!D.turnos.some(t => t.fecha >= l && t.fecha <= addDays(l, 6)) ? '<span class="muted">sin apuntar</span>' : obj || manual ? difH(h, obj) : ''}</td><td class="muted tiny">🎯 ${fmtH(obj)}${manual ? ' ✎' : ''}</td></tr>`; };
   // Calendario
   const hueco = (new Date(ini + 'T12:00:00').getDay() + 6) % 7;
   const celdas = [...Array(hueco)].map(() => '<div class="t-dia vacio"></div>').concat(delMes.map((t, i) => {
@@ -1039,10 +1071,11 @@ function vTurnos() {
   <div class="grid2" style="margin-top:14px">
     <div class="card"><div class="card-title"><h2>Resumen del mes</h2></div>
       <div class="t-total"><b>${fmtH(hMes)}</b> <span class="muted">trabajadas en ${MESES[m - 1]}</span></div>
+      ${(oM => `<div class="t-obj-mes" data-action="turnoObjMes" title="Toca para cambiar el objetivo del mes">🎯 Te tocan <strong>${fmtH(oM)}</strong>${c.meses?.[S.mesTurnos] != null ? ' <span class="muted tiny">(puesto a mano)</span>' : ''} · ${difH(hMes, oM)} <span class="muted tiny">✎ cambiar</span></div>`)(objMes(S.mesTurnos))}
       <div class="t-cuentas">${Object.entries(TIPOS_TURNO).filter(([k]) => cuenta(k)).map(([k, t]) => `<span class="chip ${t.c}">${t.ico} ${cuenta(k)} ${t.n.toLowerCase()}</span>`).join('') || '<span class="muted">Aún no has apuntado turnos este mes.</span>'}</div>
       ${delMes.filter(t => !t).length && delMes.some(Boolean) ? `<p class="muted tiny">${delMes.filter(t => !t).length} días sin apuntar.</p>` : ''}
       <p class="muted tiny" style="margin-bottom:0">En ${y}: <strong>${fmtH(hAno)}</strong> apuntadas.</p></div>
-    <div class="card"><div class="card-title"><h2>Por semanas</h2><span class="muted tiny">${objetivo ? `objetivo ${fmtH(objetivo)}` : ''}</span></div>
+    <div class="card"><div class="card-title"><h2>Por semanas</h2><span class="muted tiny">toca una semana para cambiar su objetivo</span></div>
       <table class="simple t-semanas">${semanas.map(filaSemana).join('')}</table></div>
   </div>`;
 }
@@ -1084,10 +1117,10 @@ function abrirAjustesTurnos() {
     cuerpo: `<p class="muted" style="margin-top:0">Las horas que se ponen al marcar cada turno. Lo que ya tengas apuntado no cambia (cada día guarda sus horas; puedes cambiarlas tocando el día).</p>
       ${['M', 'T', 'N', 'X'].map(k => `<div class="row" style="align-items:flex-end"><div class="field" style="min-width:150px"><label>${TIPOS_TURNO[k].ico} ${TIPOS_TURNO[k].n}</label></div>
         <div class="field"><label>Entrada</label><input type="time" name="${k}-ini" value="${c[k].ini}"></div><div class="field"><label>Salida</label><input type="time" name="${k}-fin" value="${c[k].fin}"></div></div>`).join('')}
-      <div class="field" style="max-width:260px"><label>Horas que te tocan a la semana</label><input type="number" name="hs" step="0.5" min="0" value="${c.horasSemana}"><div class="hint">Para ver si una semana vas por encima o por debajo. Pon 0 si no quieres compararlo.</div></div>`,
+      <div class="field" style="max-width:260px"><label>Horas que te tocan a la semana</label><input type="number" name="hs" step="0.5" min="0" value="${c.horasSemana}"><div class="hint">En SAMU, 38,5. Con esto se calcula lo que te toca cada semana y cada mes; luego puedes cambiar a mano el de una semana o un mes concreto tocándolo.</div></div>`,
     alAceptar: dlg => {
       const v = n => dlg.querySelector(`[name="${n}"]`).value;
-      D.ajustes.turnos = { horasSemana: Number(v('hs')) || 0 };
+      D.ajustes.turnos = { ...(D.ajustes.turnos || {}), horasSemana: Number(String(v('hs')).replace(',', '.')) || 0 };
       for (const k of ['M', 'T', 'N', 'X']) D.ajustes.turnos[k] = { ini: v(`${k}-ini`) || CFG_TURNOS_DEF[k].ini, fin: v(`${k}-fin`) || CFG_TURNOS_DEF[k].fin };
       guardar(); render(); toast('Horarios guardados');
     },
@@ -1108,7 +1141,7 @@ function tarjetaMiTurno() {
   return `<div class="card t-inicio" data-nav="turnos" style="cursor:pointer"><div class="t-inicio-fila">
     <div><span class="muted tiny">HOY</span><div class="t-inicio-txt">${esc(textoTurno(t))}</div></div>
     <div><span class="muted tiny">MAÑANA</span><div class="t-inicio-txt">${esc(textoTurno(m))}</div></div>
-    <div><span class="muted tiny">ESTA SEMANA</span><div class="t-inicio-txt">${fmtH(horasEntre(l, addDays(l, 6)))}${cfgTurnos().horasSemana ? ` <span class="muted tiny">de ${fmtH(cfgTurnos().horasSemana)}</span>` : ''}</div></div>
+    <div><span class="muted tiny">ESTA SEMANA</span><div class="t-inicio-txt">${fmtH(horasEntre(l, addDays(l, 6)))}${objSemana(l) ? ` <span class="muted tiny">de ${fmtH(objSemana(l))}</span>` : ''}</div></div>
     <span class="muted">›</span></div></div>`;
 }
 
@@ -2883,7 +2916,7 @@ function vAyuda() {
       <li>Guarda una <strong>copia</strong> a menudo (Ajustes → «Guardar copia»), sobre todo en el móvil: si se borran los datos de Chrome, se pierde lo que hay en él.</li>
       <li>Para pasar datos entre el ordenador y el móvil: «Guardar copia» en uno → pasa el archivo → «Abrir una copia…» → <strong>Combinar</strong> en el otro.</li></ul>`)}
   ${s('📋 Parte de recuento para Teams', `<ol><li>En Inicio, <strong>«📋 Parte Teams»</strong>.</li><li>Escribe cuántos menores hay en la hora que toca (sale marcada como «ahora»). «Repetir el último número» copia el de la hora anterior.</li><li>Los <strong>abandonos</strong> sin vuelta salen solos, con el día y la hora en que se fueron.</li><li>Debajo de cada hora puedes poner notas (🟣 ingresos, 🔴 abandonos, 🟢 reingresos). <strong>«✨ Poner lo que ha pasado»</strong> las escribe sola con lo que tienes apuntado en la app entre la hora anterior y esa.</li><li><strong>«Copiar texto»</strong> y pégalo en Teams (en el móvil, «Compartir» → Teams).</li></ol><p class="muted">Los números se quedan guardados: en la siguiente hora abres el parte y solo añades el nuevo. El parte va de 07:00 a 05:00 del día siguiente. El nombre del centro sale de Ajustes.</p><p><strong>Aviso a las horas del parte:</strong> en Ajustes → Avisos, marca «Horas del parte de Teams». A cada hora te avisa y, al tocar el aviso, se abre el parte.</p>`)}
-  ${s('🗓 Mis turnos (tu horario de trabajo)', `<ol><li>En <strong>Agenda → «🗓 Mis turnos»</strong> (o tocando la tarjeta del turno en Inicio).</li><li><strong>Rellenar rápido:</strong> elige un turno arriba (🌅 Mañana, 🌇 Tarde, 🌙 Noche, 🏖️ Libre, ✈️ Vacaciones, 🩺 Baja…) y ve tocando los días del calendario. Pulsa «✋ Listo» al acabar.</li><li><strong>Un día especial</strong> (otras horas, un cambio con una compañera, formación): toca el día sin nada elegido arriba y pon la entrada, la salida y una nota.</li><li>Abajo ves las <strong>horas del mes</strong>, cuántas mañanas, tardes y noches, y las <strong>horas de cada semana</strong> comparadas con las que te tocan.</li></ol><p>En <strong>«⚙ Horarios y horas»</strong> pones a qué hora empieza y acaba cada turno y las horas semanales. Los días de vacaciones o baja entre semana restan su parte. <strong>«📋 Copiar resumen»</strong> copia la lista del mes con el total, para comprobar la nómina o mandarla.</p>`)}
+  ${s('🗓 Mis turnos (tu horario de trabajo)', `<ol><li>En <strong>Agenda → «🗓 Mis turnos»</strong> (o tocando la tarjeta del turno en Inicio).</li><li><strong>Rellenar rápido:</strong> elige un turno arriba (🌅 Mañana, 🌇 Tarde, 🌙 Noche, 🏖️ Libre, ✈️ Vacaciones, 🩺 Baja…) y ve tocando los días del calendario. Pulsa «✋ Listo» al acabar.</li><li><strong>Un día especial</strong> (otras horas, un cambio con una compañera, formación): toca el día sin nada elegido arriba y pon la entrada, la salida y una nota.</li><li>Abajo ves las <strong>horas del mes</strong>, cuántas mañanas, tardes y noches, y las <strong>horas de cada semana</strong> comparadas con las que te tocan.</li></ol><p>En <strong>«⚙ Horarios y horas»</strong> pones a qué hora empieza y acaba cada turno y las horas semanales. Los días de vacaciones o baja entre semana restan su parte. Si una semana o un mes concreto te tocan otras horas, <strong>toca esa semana</strong> (o el «🎯 Te tocan…» del mes) y cambia el objetivo; «Volver al automático» lo deja como estaba. <strong>«📋 Copiar resumen»</strong> copia la lista del mes con el total, para comprobar la nómina o mandarla.</p>`)}
   ${s('🔁 Resumen para el relevo', `<p>En Inicio, <strong>«🔁 Relevo»</strong>. Prepara un texto con lo importante de tu turno para la compañera que entra: cuántos hay, quién está en abandono, quién se ha ido o ha vuelto, ingresos, quién está de salida, medicación dada y pendiente, incidencias y citas de hoy y mañana.</p><p>Elige cuántas horas ha durado tu turno, revisa el texto, añade lo que falte y cópialo en Teams.</p>`)}
   ${s('📤 Pasar los niños a una compañera', `<ol><li>Ajustes → Copias de seguridad → <strong>«📤 Pasar los niños a una compañera»</strong>.</li><li>Elige qué pasar (las fichas con fotos van siempre; el diario y tus notas solo si lo marcas) y pon una <strong>contraseña solo para ese archivo</strong>, distinta de la tuya.</li><li>Dale el archivo y, por otro lado, la contraseña.</li><li>Ella crea su cuaderno con su contraseña y va a Ajustes → <strong>«Abrir una copia»</strong>. Los niños se añaden a lo suyo; <strong>no se lleva tu contraseña ni tus ajustes</strong>.</li></ol><p class="muted">Son datos de menores: que coordinación lo sepa, y borra el archivo de Descargas cuando ella lo tenga.</p>`)}
   ${s('☁️ Guardar en la nube (Google Drive)', `<ol>
@@ -3516,6 +3549,11 @@ const ACCIONES = {
   turnoPincel: d => { S.pincelTurno = S.pincelTurno === d.k ? '' : d.k; renderQuieto(); },
   turnoMes: d => { S.mesTurnos = d.m; render(); },
   turnosAjustes: () => abrirAjustesTurnos(),
+  turnoObjSemana: d => { const c = cfgTurnos(), l = d.l, auto = (() => { const x = c.semanas?.[l]; if (c.semanas) delete c.semanas[l]; const v = objSemana(l); if (x != null) c.semanas[l] = x; return v; })();
+    editarObjetivo('semanas', l, `Semana del ${fmtNum(l).slice(0, 5)} al ${fmtNum(addDays(l, 6)).slice(0, 5)}`, objSemana(l), auto); },
+  turnoObjMes: () => { const ym = S.mesTurnos, [y, m] = ym.split('-').map(Number), c = cfgTurnos(), x = c.meses?.[ym];
+    if (x != null) delete c.meses[ym]; const auto = objMes(ym); if (x != null) c.meses[ym] = x;
+    editarObjetivo('meses', ym, `Mes de ${MESES[m - 1]} ${y}`, objMes(ym), auto); },
   turnosCopiar: async () => { toast(await copiarTexto(textoResumenTurnos()) ? 'Resumen del mes copiado' : 'No se ha podido copiar'); },
   plegarSinNota: () => { localStorage.setItem('sinnota-abierta', localStorage.getItem('sinnota-abierta') === '1' ? '0' : '1'); render(); },
   abPolicia: d => { const n = nino(d.id), x = n && abandonoAbierto(n); if (x) { x.policia = true; guardar(); render(); toast('Apuntado: Policía avisada'); } },
