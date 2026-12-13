@@ -2,7 +2,7 @@
 /* Cuaderno Educadora — interfaz. Todo el estado vive en `D` y se guarda cifrado vía window.api. */
 
 // ======================= Constantes =======================
-const VERSION_APP = '1.36.0'; // igual que package.json (preparar-web.js lo comprueba)
+const VERSION_APP = '1.36.1'; // igual que package.json (preparar-web.js lo comprueba)
 const ETIQUETAS = ['Conducta', 'Escuela', 'Salud', 'Emocional', 'Familia', 'Idioma', 'Convivencia', 'Logro', 'Ocio', 'Documentación'];
 const ANIMOS = {
   1: { face: '😢', txt: 'Muy mal' },
@@ -1190,6 +1190,11 @@ function crearICS() {
       `DTSTART:${hoy}T${h.ini.replace(':', '')}00`, `DTEND:${hoy}T${h.fin.replace(':', '')}00`,
       cat === 'moviles' ? 'RRULE:FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR' : 'RRULE:FREQ=DAILY',
       `SUMMARY:${escI(h.txt)}`, 'BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${escI(h.txt)}`, `TRIGGER:-PT${antes}M`, 'END:VALARM', 'END:VEVENT');
+  }
+  if (c.parte) for (const h of HORAS_PARTE) {
+    lineas.push('BEGIN:VEVENT', `UID:${hoy}-parte-${h.replace(':', '')}-${Math.random().toString(36).slice(2, 8)}@cuaderno`, `DTSTAMP:${stamp}`,
+      `DTSTART:${hoy}T${h.replace(':', '')}00`, 'DURATION:PT10M', 'RRULE:FREQ=DAILY',
+      `SUMMARY:${escI('📋 Parte de Teams ' + h)}`, 'BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${escI('Toca mandar el parte de las ' + h)}`, 'TRIGGER:-PT0M', 'END:VALARM', 'END:VEVENT');
   }
   lineas.push('END:VCALENDAR');
   return lineas.join('\r\n');
@@ -3456,7 +3461,7 @@ const ACCIONES = {
       cuerpo: `<p style="margin-top:0">Se ha descargado <strong>horario-centro.ics</strong> con el horario y una alarma ${cfgAvisos().antes ? cfgAvisos().antes + ' minutos antes' : 'a la hora'} de cada evento, todos los días.</p>
         <ul style="line-height:1.6;padding-left:20px">
           <li><strong>Móvil Samsung / Xiaomi:</strong> abre el archivo desde Descargas y elige el Calendario para importarlo.</li>
-          <li><strong>Google Calendar:</strong> en el ordenador, entra en calendar.google.com → ⚙ Configuración → Importar y exportar → Importar, y elige el archivo. Saldrá en el móvil con sus avisos.</li>
+          <li><strong>Google Calendar:</strong> en el ordenador, entra en calendar.google.com → ⚙ Configuración → Importar y exportar → Importar, y elige el archivo. Saldrá en el móvil. <strong>Ojo:</strong> Google no siempre respeta las alarmas del archivo; lo mejor es crear antes un calendario aparte (p. ej. «Centro»), importarlo ahí y en ese calendario poner «Notificaciones predeterminadas: 0 minutos antes».</li>
         </ul>
         <p class="muted tiny">Solo lleva el horario (actividades y horas), ningún dato de los niños. Si cambias el horario, borra los eventos antiguos del calendario e importa el nuevo.</p>`,
     });
