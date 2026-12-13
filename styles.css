@@ -664,3 +664,38 @@ img.avatar, .med-foto, .rec-foto img, .cara img { object-position: 50% 22%; }
 .parte-h.sel input { box-shadow: 0 0 0 2px var(--teal); }
 .ab-aviso { background: #fdecea; color: #a5332a; border-radius: 10px; padding: 7px 11px; margin: 0 0 8px; font-size: 14px; font-weight: 600; }
 .card-title.plegable { cursor: pointer; user-select: none; margin-bottom: 0; }
+/* Mis turnos */
+.t-m { --tc: #f2c14e; --tb: #fdf4dc; } .t-t { --tc: #e8894a; --tb: #fcebdd; } .t-n { --tc: #5b5fb8; --tb: #e7e8f7; }
+.t-x { --tc: #8e5fb3; --tb: #f1e8f7; } .t-l { --tc: #9a948a; --tb: #efece6; } .t-v { --tc: #3f9b6e; --tb: #e1f2e9; } .t-b { --tc: #c9574a; --tb: #fae3e0; }
+.chip.t-m, .chip.t-t, .chip.t-n, .chip.t-x, .chip.t-l, .chip.t-v, .chip.t-b { background: var(--tb); border: 1px solid var(--tc); color: var(--ink); }
+.t-pincel { border-left: 4px solid var(--tc); }
+.t-pincel.on { background: var(--tb); box-shadow: 0 0 0 2px var(--tc); font-weight: 700; }
+.t-mes-nav { display: flex; align-items: center; gap: 10px; justify-content: flex-start; }
+.t-mes-nav h2 { min-width: 160px; text-align: center; margin: 0; }
+.t-cal { display: grid; grid-template-columns: repeat(7, 1fr); gap: 5px; }
+.t-cab { text-align: center; font-size: 12px; font-weight: 700; color: var(--muted); padding: 2px 0; }
+.t-dia { min-height: 74px; border: 1px solid var(--line); border-radius: 10px; background: var(--paper); padding: 5px 6px; text-align: left; display: flex; flex-direction: column; gap: 2px; font: inherit; cursor: pointer; position: relative; color: var(--ink); }
+.t-dia.vacio { border: none; background: none; cursor: default; }
+.t-dia.finde .t-num { color: var(--coral); }
+.t-dia[class*="t-"]:not(.vacio):not(.t-dia) { }
+.t-dia.t-m, .t-dia.t-t, .t-dia.t-n, .t-dia.t-x, .t-dia.t-l, .t-dia.t-v, .t-dia.t-b { background: var(--tb); border-color: var(--tc); border-left-width: 4px; }
+.t-dia.hoy { box-shadow: 0 0 0 2px var(--teal); }
+.t-num { font-weight: 700; font-size: 13px; }
+.t-tipo { font-size: 13px; display: flex; gap: 3px; align-items: center; } .t-tipo b { font-weight: 600; }
+.t-h { font-size: 11px; color: var(--muted); }
+.t-nota { position: absolute; top: 4px; right: 5px; font-size: 11px; }
+.t-total b { font-size: 30px; color: var(--teal); }
+.t-cuentas { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0; }
+.t-semanas td { padding: 7px 6px; } .t-sem-actual td { background: var(--sand); }
+.t-elegir { display: flex; flex-wrap: wrap; gap: 6px; }
+.t-inicio { margin-bottom: 14px; padding: 12px 18px; }
+.t-inicio-fila { display: flex; align-items: center; gap: 22px; flex-wrap: wrap; }
+.t-inicio-fila > div { flex: 1; min-width: 120px; }
+.t-inicio-txt { font-weight: 600; margin-top: 2px; }
+.grid2 > .card + .card { margin-top: 0; }
+@media (max-width: 600px) {
+  .t-dia { min-height: 58px; padding: 4px; }
+  .t-tipo b, .t-h { display: none; }
+  .t-tipo { font-size: 18px; justify-content: center; margin-top: 4px; }
+  .grid2 > .card + .card { margin-top: 14px; }
+}
