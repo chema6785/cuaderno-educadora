@@ -126,7 +126,9 @@
   const num = v => String(v).split('.').map(Number);
   const mayor = (a, b) => { const x = num(a), y = num(b); for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); return false; };
   N.versionNueva = async actual => {
-    try { const v = (await (await fetch(WEB + 'version.json?t=' + Date.now(), { cache: 'no-store' })).json()).version; return v && mayor(v, actual) ? v : null; }
+    // Se mira la APK ya publicada (su versión va en el título), no la web: así no avisa mientras se está fabricando
+    try { const r = await (await fetch('https://api.github.com/repos/chema6785/cuaderno-educadora/releases/tags/apk', { cache: 'no-store' })).json();
+      const v = (String(r.name || '').match(/(\d+\.\d+\.\d+)/) || [])[1]; return v && mayor(v, actual) ? v : null; }
     catch (_) { return null; }
   };
   N.descargarApk = () => P.Browser.open({ url: APK });
