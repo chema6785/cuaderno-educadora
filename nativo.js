@@ -26,8 +26,14 @@
   };
 
   // ---------- Google Drive: el permiso se pide en Chrome y vuelve con cuadernoedu://oauth ----------
-  N.abrirOAuth = url => P.Browser.open({ url });
+  N.abrirOAuth = url => { sessionStorage.setItem('fuera-ok', '1'); return P.Browser.open({ url }); };
   function recibir(u) {
+    // Atajos del icono (dejar pulsado): cuadernoedu://ir/recuento, /salida, /abandono
+    const ir = /^cuadernoedu:\/\/ir\/(recuento|salida|abandono)/i.exec(u || '');
+    if (ir) { if (typeof abrirDesdeAviso === 'function') abrirDesdeAviso('ir-' + ir[1].toLowerCase()); return; }
+    // Al tocar el widget: abre lo que toca (recuento de la comida, parte, agenda…)
+    const av = /^cuadernoedu:\/\/aviso\/(\w*)/i.exec(u || '');
+    if (av) { if (typeof abrirDesdeAviso === 'function') abrirDesdeAviso(av[1]); return; }
     if (!u || !/^cuadernoedu:\/\/oauth/i.test(u)) return;
     P.Browser.close().catch(() => {});
     const p = new URLSearchParams((u.split('?')[1] || '').split('#')[0] || u.split('#')[1] || '');
@@ -73,6 +79,16 @@
     return true;
   };
 
+  // ---------- Widget «Lo que toca» (plugin propio en MainActivity) ----------
+  const W = C.registerPlugin ? C.registerPlugin('Widget') : P.Widget;
+  let ultimoWidget = '';
+  N.widget = datos => {
+    const t = JSON.stringify(datos);
+    if (!W || t === ultimoWidget) return;
+    ultimoWidget = t;
+    W.guardar({ datos: t }).catch(() => { ultimoWidget = ''; });
+  };
+
   // ---------- Botón «atrás» de Android ----------
   P.App.addListener('backButton', () => {
     const d = [...document.querySelectorAll('dialog[open]')].pop();
@@ -86,6 +102,12 @@
     P.App.minimizeApp();
   });
 
+  // ---------- Ocultar en «apps recientes» y bloquear capturas (FLAG_SECURE), si se activa en Ajustes ----------
+  if (P.PrivacyScreen) {
+    N.privacidad = on => (on ? P.PrivacyScreen.enable() : P.PrivacyScreen.disable()).catch(() => {});
+    N.privacidad(localStorage.getItem('privacidad-apk') === '1');
+  }
+
   // ---------- Barra de arriba del color de la app ----------
   try { P.StatusBar.setBackgroundColor({ color: '#154c4a' }); P.StatusBar.setStyle({ style: 'DARK' }); } catch (_) {}
 
@@ -93,31 +115,71 @@
   // En la app de Android no existe la «llave de acceso» del navegador. Aquí la contraseña se guarda
   // cifrada en el almacén seguro de Android (Keystore), solo para esta app, y para usarla se pide la huella.
   const BIO = P.NativeBiometric, SRV = 'es.cuadernoeducadora.app';
+  // Plan B: en algunos móviles el almacén de Android falla al guardar («Failed to save credentials»).
+  // Entonces la contraseña se cifra con una llave AES que no se puede sacar del móvil (WebCrypto),
+  // guardada dentro de la app, y solo se descifra después de pasar la huella.
+  const llaveLocal = () => new Promise((ok, mal) => {
+    const pet = indexedDB.open('huella-apk', 1);
+    pet.onupgradeneeded = () => pet.result.createObjectStore('k');
+    pet.onerror = () => mal(pet.error);
+    pet.onsuccess = () => {
+      const db = pet.result, lee = db.transaction('k').objectStore('k').get('llave');
+      lee.onerror = () => mal(lee.error);
+      lee.onsuccess = async () => {
+        if (lee.result) return ok(lee.result);
+        try {
+          const k = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+          const tx = db.transaction('k', 'readwrite'); tx.objectStore('k').put(k, 'llave');
+          tx.oncomplete = () => ok(k); tx.onerror = () => mal(tx.error);
+        } catch (e) { mal(e); }
+      };
+    };
+  });
+  const b64 = u => btoa(String.fromCharCode(...new Uint8Array(u)));
+  const deb64 = t => Uint8Array.from(atob(t), c => c.charCodeAt(0));
+  const guardarLocal = async pw => {
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    const c = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await llaveLocal(), new TextEncoder().encode(pw));
+    localStorage.setItem('huella-apk-c', b64(iv) + '.' + b64(c));
+  };
+  const leerLocal = async () => {
+    const [iv, c] = (localStorage.getItem('huella-apk-c') || '').split('.');
+    if (!c) return null;
+    return new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: deb64(iv) }, await llaveLocal(), deb64(c)));
+  };
   const pedirHuella = titulo => BIO.verifyIdentity({ title: titulo, subtitle: 'Cuaderno Educadora', negativeButtonText: 'Usar contraseña', maxAttempts: 5 });
   if (BIO && window.api) {
     window.api.huella = {
       apk: true,
       disponible: async () => { try { return !!(await BIO.isAvailable()).isAvailable; } catch (_) { return false; } },
-      activa: async () => localStorage.getItem('huella-apk') === '1',
+      activa: async () => ['1', '2'].includes(localStorage.getItem('huella-apk')),
       activar: async pw => {
         if (!(await window.api.comprobarPw(pw))) return { ok: false, error: 'La contraseña no es correcta.' };
         try { await pedirHuella('Activar la huella'); } catch (_) { return { ok: false, error: 'Cancelado o huella no reconocida.' }; }
-        try { await BIO.setCredentials({ username: 'cuaderno', password: pw, server: SRV }); }
+        try { await BIO.setCredentials({ username: 'cuaderno', password: pw, server: SRV }); localStorage.setItem('huella-apk', '1'); return { ok: true }; }
+        catch (_) {}
+        try { await guardarLocal(pw); localStorage.setItem('huella-apk', '2'); return { ok: true }; }
         catch (e) { return { ok: false, error: 'No se pudo guardar (' + (e.message || e) + ').' }; }
-        localStorage.setItem('huella-apk', '1');
-        return { ok: true };
       },
       desbloquear: async () => {
-        try { await pedirHuella('Abrir el cuaderno'); return (await BIO.getCredentials({ server: SRV })).password || null; }
+        try {
+          await pedirHuella('Abrir el cuaderno');
+          if (localStorage.getItem('huella-apk') === '2') return await leerLocal();
+          return (await BIO.getCredentials({ server: SRV })).password || null;
+        }
         catch (_) { return null; }
       },
-      desactivar: async () => { try { await BIO.deleteCredentials({ server: SRV }); } catch (_) {} localStorage.removeItem('huella-apk'); },
+      desactivar: async () => {
+        try { await BIO.deleteCredentials({ server: SRV }); } catch (_) {}
+        try { indexedDB.deleteDatabase('huella-apk'); } catch (_) {}
+        localStorage.removeItem('huella-apk'); localStorage.removeItem('huella-apk-c');
+      },
     };
     // Al cambiar la contraseña, la guardada para la huella deja de valer
     const cambiar = window.api.changePassword;
     window.api.changePassword = async (...a) => {
       const r = await cambiar(...a);
-      if (r.ok && localStorage.getItem('huella-apk') === '1') { await window.api.huella.desactivar(); r.huellaDesactivada = true; }
+      if (r.ok && localStorage.getItem('huella-apk')) { await window.api.huella.desactivar(); r.huellaDesactivada = true; }
       return r;
     };
   }

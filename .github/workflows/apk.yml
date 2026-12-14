@@ -1,12 +1,12 @@
 name: Compilar APK
 on:
   push:
-    branches: [main]
+    branches: [main, 'prueba-*']
   workflow_dispatch:
 permissions:
   contents: write
 concurrency:
-  group: apk
+  group: apk-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   apk:
@@ -57,7 +57,19 @@ jobs:
           # Datos de menores: que Android no haga copias automáticas de la app en la nube de Google
           s=s.replace('android:allowBackup="true"', 'android:allowBackup="false"')
           f='''<intent-filter><action android:name="android.intent.action.VIEW" /><category android:name="android.intent.category.DEFAULT" /><category android:name="android.intent.category.BROWSABLE" /><data android:scheme="cuadernoedu" /></intent-filter>'''
+          # Atajos al dejar pulsado el icono (res/xml/shortcuts.xml, se crea más abajo)
+          f+='\n            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />'
           i=s.index('</activity>'); s=s[:i]+f+'\n        '+s[i:]
+          # Widget «Lo que toca» (código en apk/android-extra)
+          w='''<receiver android:name=".WidgetHorario" android:exported="true" android:label="@string/widget_nombre">
+                  <intent-filter>
+                      <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                      <action android:name="android.intent.action.TIME_SET" />
+                      <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+                  </intent-filter>
+                  <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_horario_info" />
+              </receiver>'''
+          i=s.index('</application>'); s=s[:i]+w+'\n    '+s[i:]
           open(p,'w').write(s)
           PY
           grep -q 'android:scheme="cuadernoedu"' android/app/src/main/AndroidManifest.xml
@@ -78,6 +90,29 @@ jobs:
           done
           sed -i '/name="AppTheme.NoActionBar"/a\        <item name="android:navigationBarColor">#154c4a</item>\n        <item name="android:statusBarColor">#154c4a</item>' $RES/values/styles.xml
           grep -q navigationBarColor $RES/values/styles.xml
+          # Atajos del icono: Recuento, Salida y Abandono (abren cuadernoedu://ir/…; la app los recibe en nativo.js)
+          mkdir -p $RES/xml
+          sed -i 's#</resources>#    <string name="atajo_recuento">Recuento</string>\n    <string name="atajo_salida">Salida</string>\n    <string name="atajo_abandono">Abandono</string>\n</resources>#' $RES/values/strings.xml
+          {
+            echo '<?xml version="1.0" encoding="utf-8"?>'
+            echo '<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">'
+            for a in recuento salida abandono; do
+              echo "  <shortcut android:shortcutId=\"$a\" android:enabled=\"true\" android:icon=\"@mipmap/ic_launcher\" android:shortcutShortLabel=\"@string/atajo_$a\" android:shortcutLongLabel=\"@string/atajo_$a\">"
+              echo "    <intent android:action=\"android.intent.action.VIEW\" android:data=\"cuadernoedu://ir/$a\" android:targetPackage=\"es.cuadernoeducadora.app\" android:targetClass=\"es.cuadernoeducadora.app.MainActivity\" />"
+              echo "  </shortcut>"
+            done
+            echo '</shortcuts>'
+          } > $RES/xml/shortcuts.xml
+          grep -q atajo_abandono $RES/values/strings.xml
+          grep -q 'android.app.shortcuts' android/app/src/main/AndroidManifest.xml
+          # Widget: código Java propio (MainActivity registra WidgetPlugin) y sus recursos
+          JAVA=android/app/src/main/java/es/cuadernoeducadora/app
+          test -f $JAVA/MainActivity.java
+          cp android-extra/java/*.java $JAVA/
+          cp -r android-extra/res/. $RES/
+          sed -i 's#</resources>#    <string name="widget_nombre">Cuaderno: lo que toca</string>\n    <string name="widget_desc">Lo que hay ahora y lo siguiente del horario (sin nombres)</string>\n</resources>#' $RES/values/strings.xml
+          grep -q 'WidgetHorario' android/app/src/main/AndroidManifest.xml
+          grep -q widget_desc $RES/values/strings.xml
           npx cap sync android
           # Número de versión creciente y misma firma siempre, para poder actualizar encima sin perder datos
           sed -i "s/versionCode 1$/versionCode ${GITHUB_RUN_NUMBER}/; s/versionName \"1.0\"/versionName \"$VERSION\"/" android/app/build.gradle
@@ -104,6 +139,7 @@ jobs:
           cd apk/android && chmod +x gradlew && ./gradlew assembleRelease --no-daemon
           cp app/build/outputs/apk/release/app-release.apk ../../cuaderno-educadora.apk
       - name: Publicar descarga
+        if: github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

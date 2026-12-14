@@ -2,7 +2,7 @@
 /* Cuaderno Educadora — interfaz. Todo el estado vive en `D` y se guarda cifrado vía window.api. */
 
 // ======================= Constantes =======================
-const VERSION_APP = '1.43.0'; // igual que package.json (preparar-web.js lo comprueba)
+const VERSION_APP = '1.43.1'; // igual que package.json (preparar-web.js lo comprueba)
 const ETIQUETAS = ['Conducta', 'Escuela', 'Salud', 'Emocional', 'Familia', 'Idioma', 'Convivencia', 'Logro', 'Ocio', 'Documentación'];
 const ANIMOS = {
   1: { face: '😢', txt: 'Muy mal' },
@@ -142,9 +142,78 @@ function iniciales(n) {
   return ((t[0]?.[0] || '?') + (t[1]?.[0] || '')).toUpperCase();
 }
 function colorNino(n) { let h = 0; for (const c of n.id) h = (h * 31 + c.charCodeAt(0)) >>> 0; return COLORES[h % COLORES.length]; }
+// ---------- Tema claro / oscuro (solo en este dispositivo: localStorage «tema» = auto | claro | oscuro) ----------
+// Los colores fijos de styles.css se pasan a oscuro al vuelo: fondos claros → oscuros, letra oscura → clara.
+// Los colores intermedios (verde de los botones, rojo, ámbar) se quedan. Las variables van en styles.css (html.oscuro).
+const temaGuardado = () => localStorage.getItem('tema') || 'auto';
+const mqOscuro = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
+function aplicarTema() {
+  const t = temaGuardado(), osc = t === 'oscuro' || (t === 'auto' && !!mqOscuro?.matches);
+  if (osc) prepararOscuro();
+  document.documentElement.classList.toggle('oscuro', osc);
+  return osc;
+}
+let oscuroListo = false;
+function prepararOscuro() {
+  if (oscuroListo) return; oscuroListo = true;
+  const PROPS = ['background-color', 'color', 'border-top-color', 'border-right-color', 'border-bottom-color', 'border-left-color', 'outline-color'];
+  const NOMBRES = { white: [255, 255, 255], black: [0, 0, 0] };
+  const rgb = v => {
+    v = v.trim();
+    if (NOMBRES[v]) return [...NOMBRES[v], 1];
+    let m = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(v);
+    if (m) { let h = m[1]; if (h.length === 3) h = [...h].map(c => c + c).join(''); return [0, 2, 4].map(i => parseInt(h.slice(i, i + 2), 16)).concat(1); }
+    m = /^rgba?\(([^)]+)\)$/.exec(v); if (!m) return null;
+    const p = m[1].split(/[\s,/]+/).filter(Boolean).map(Number);
+    return p.length >= 3 && p.every(x => !isNaN(x)) ? [p[0], p[1], p[2], p.length > 3 ? p[3] : 1] : null;
+  };
+  const aHsl = ([r, g, b]) => { r /= 255; g /= 255; b /= 255; const mx = Math.max(r, g, b), mn = Math.min(r, g, b), l = (mx + mn) / 2; let h = 0, s = 0;
+    if (mx !== mn) { const d = mx - mn; s = l > .5 ? d / (2 - mx - mn) : d / (mx + mn); h = mx === r ? (g - b) / d + (g < b ? 6 : 0) : mx === g ? (b - r) / d + 2 : (r - g) / d + 4; h /= 6; }
+    return [h * 360, s * 100, l * 100]; };
+  const conv = (prop, v) => {
+    const c = rgb(v); if (!c || c[3] === 0) return null;
+    const [h, sa, l] = aHsl(c), a = c[3] < 1 ? ` / ${c[3]}` : '';
+    if (prop === 'background-color' && l > 80) return `hsl(${h.toFixed(0)} ${(sa * .35).toFixed(0)}% ${(13 + (100 - l) * .5).toFixed(1)}%${a})`;
+    if (prop === 'color' && l < 42) return `hsl(${h.toFixed(0)} ${(sa * .6).toFixed(0)}% ${(90 - l * .4).toFixed(1)}%${a})`;
+    if (prop !== 'background-color' && prop !== 'color' && l > 70) return `hsl(${h.toFixed(0)} ${(sa * .3).toFixed(0)}% 27%${a})`;
+    return null;
+  };
+  const partir = sel => { const out = []; let d = 0, cur = ''; for (const ch of sel) { if (ch === '(') d++; if (ch === ')') d--; if (ch === ',' && !d) { out.push(cur); cur = ''; } else cur += ch; } out.push(cur); return out.map(x => x.trim()).filter(Boolean); };
+  const pref = sel => partir(sel).map(x => x.startsWith(':root') ? null : /^html\b/.test(x) ? x.replace(/^html/, 'html.oscuro') : 'html.oscuro ' + x).filter(Boolean).join(', ');
+  const recorrer = reglas => { let css = '';
+    for (const rl of reglas) {
+      if (rl.cssRules && rl.conditionText !== undefined && rl.media) { const dentro = recorrer(rl.cssRules); if (dentro) css += `@media ${rl.conditionText}{${dentro}}`; continue; }
+      if (!rl.selectorText || !rl.style) continue;
+      const decl = PROPS.map(p => { const v = rl.style.getPropertyValue(p);
+        // El verde oscuro de la barra lateral, usado como color de letra, pasa a verde claro
+        const n = v && (p === 'color' && /var\(--teal-dark\)/.test(v) ? '#6cc3ba' : !/var\(/.test(v) && conv(p, v)); return n ? `${p}:${n}` : ''; }).filter(Boolean);
+      const sel = decl.length && pref(rl.selectorText);
+      if (sel) css += `${sel}{${decl.join(';')}}`;
+    }
+    return css; };
+  let css = '';
+  for (const hoja of document.styleSheets) { try { css += recorrer(hoja.cssRules); } catch (_) {} }
+  if (!css) { oscuroListo = false; window.addEventListener('load', () => { if (document.documentElement.classList.contains('oscuro')) prepararOscuro(); }, { once: true }); return; }
+  const st = document.createElement('style'); st.id = 'tema-oscuro'; st.textContent = css; document.head.appendChild(st);
+}
+mqOscuro?.addEventListener?.('change', aplicarTema);
+aplicarTema();
+const botonTema = () => { const t = temaGuardado();
+  return `<div class="seg" id="aj-tema">${[['auto', '📱 Como el móvil'], ['claro', '☀️ Claro'], ['oscuro', '🌙 Oscuro']].map(([k, txt]) => `<button data-action="tema" data-t="${k}" class="${t === k ? 'on' : ''}">${txt}</button>`).join('')}</div>`; };
+
+// Ocultar fotos: se guarda en este dispositivo (no se sincroniza) y pone una clase en <body>
+function fotosOcultas(v) {
+  if (v !== undefined) { if (v) localStorage.setItem('ocultar-fotos', '1'); else localStorage.removeItem('ocultar-fotos'); }
+  const o = localStorage.getItem('ocultar-fotos') === '1';
+  document.body.classList.toggle('sin-fotos', o);
+  return o;
+}
+const botonOcultarFotos = () => fotosOcultas()
+  ? '<button class="btn primary" data-action="ocultarFotos" title="Volver a ver las fotos">🙂 Mostrar fotos</button>'
+  : '<button class="btn" data-action="ocultarFotos" title="Tapar las caras de los niños en la pantalla">🙈 Ocultar fotos</button>';
 const srcCara = n => n.cara || n.foto;
 function avatar(n, cls = '') {
-  if (n.foto) return `<img class="avatar ${cls}" src="${esc(srcCara(n))}" alt="">`;
+  if (n.foto) return `<img class="avatar fn ${cls}" src="${esc(srcCara(n))}" alt="">`;
   return `<div class="avatar ${cls}" style="background:${colorNino(n)}">${esc(iniciales(n))}</div>`;
 }
 const nino = id => D.ninos.find(n => n.id === id);
@@ -465,7 +534,20 @@ window.addEventListener('keydown', e => {
   const x = vecinosNino(n)[e.key === 'ArrowLeft' ? 'ant' : 'sig'];
   if (x) { e.preventDefault(); irANino(x.id, S.tab); }
 });
-['mousemove', 'keydown', 'mousedown', 'wheel'].forEach(ev => window.addEventListener(ev, () => { ultimoMov = Date.now(); }, { passive: true }));
+// Al salir de la app: si está fuera más de X minutos, al volver pide contraseña o huella.
+// No se bloquea con una ventana abierta (foto con la cámara, elegir un archivo…) para no perder lo escrito,
+// ni al volver de conectar con Google Drive (nativo.js marca «fuera-ok»).
+function minBloqueoSalir() { const v = localStorage.getItem('bloqueo-salir'); return v == null ? (window.nativo ? 1 : 0) : Number(v); }
+let ocultoDesde = 0;
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden') { ocultoDesde = Date.now(); return; }
+  const fuera = ocultoDesde ? Date.now() - ocultoDesde : 0, min = minBloqueoSalir();
+  ocultoDesde = 0;
+  if (sessionStorage.getItem('fuera-ok')) { sessionStorage.removeItem('fuera-ok'); return; }
+  if (!D || min <= 0 || fuera < min * 60000 || $('#modal').open) return;
+  bloquear();
+});
+['mousemove', 'keydown', 'mousedown', 'wheel', 'touchstart', 'pointerdown'].forEach(ev => window.addEventListener(ev, () => { ultimoMov = Date.now(); }, { passive: true }));
 setInterval(() => {
   if (!D) return;
   const min = Number(D.ajustes.bloqueoMin) || 0;
@@ -494,6 +576,7 @@ function renderQuieto() {
   render(); v.scrollTop = y; window.scrollTo(0, w);
 }
 function render() {
+  fotosOcultas();
   document.querySelectorAll('.nav').forEach(b => b.classList.toggle('active', b.dataset.nav === (S.view === 'nino' ? 'ninos' : S.view === 'turnos' ? 'agenda' : S.view)));
   const v = $('#view');
   const vistas = { inicio: vInicio, ninos: vNinos, nino: vNino, recuento: vRecuento, pictos: vPictos, horario: vHorario, agenda: vAgenda, turnos: vTurnos, ayuda: vAyuda, ajustes: vAjustes };
@@ -628,7 +711,7 @@ function vNinos() {
     <div class="camas-prog"><span style="width:${cc.total ? Math.round(cc.ocupadas / cc.total * 100) : 0}%"></span></div>
     <button class="btn small" data-action="mapaCamas">Ver mapa</button></div>` : '')(camasCentro())}
   <div class="toolbar">
-    <input id="buscar" type="search" placeholder="Buscar por nombre, código, país o NIE…" value="${esc(S.busqueda)}">
+    <input id="buscar" type="search" placeholder="Buscar por nombre, cama, NIE, señas… (aunque esté mal escrito)" value="${esc(S.busqueda)}">
     <div class="seg">
       <button data-action="filtroNinos" data-f="activos" class="${S.filtroNinos === 'activos' ? 'on' : ''}">Activos</button>
       <button data-action="filtroNinos" data-f="baja" class="${S.filtroNinos === 'baja' ? 'on' : ''}">Han salido</button>
@@ -640,17 +723,48 @@ function vNinos() {
       <button data-action="ordenNinos" data-o="cama" class="${S.ordenNinos === 'cama' ? 'on' : ''}">🛏 Por cama</button>
       <button data-action="ordenNinos" data-o="caras" class="${S.ordenNinos === 'caras' ? 'on' : ''}">🙂 Caras</button>
     </div>
+    ${botonOcultarFotos()}
   </div>
+  <div id="busca-parecida"></div>
   <div id="kids" class="kids"></div>`;
 }
 
 // La lista de niños tal como se ve en «Niños» (filtro, búsqueda y orden)
+// Cada palabra buscada vale si está dentro del texto (aunque sea un trozo: «moha» → Mohamed).
+// Si nadie coincide así, vale la palabra más parecida, por si está mal escrita («Mohamad» → Mohammed).
+const textoBusquedaNino = n => sinTildes([n.nombre, n.codigo, n.pais, n.lugarNacimiento, n.ubicacion, n.idiomas, n.nie, n.senas].join(' '));
+// Mismo nombre escrito de otra forma al pasarlo del árabe: Youssef / Yusef, Mohammed / Mohamed, Hicham / Hisham
+const fonetica = w => w.replace(/sh|ch/g, 'x').replace(/ph/g, 'f').replace(/kh/g, 'j').replace(/ou/g, 'u').replace(/y/g, 'i').replace(/e/g, 'a').replace(/(.)\1+/g, '$1');
+function parecidoPalabra(p, w) {
+  if (p.length < 4) return 0;
+  const uno = (a, b) => Math.max(parecido(a, b), b.length > a.length ? parecido(a, b.slice(0, a.length)) : 0);
+  return Math.max(uno(p, w), uno(fonetica(p), fonetica(w)));
+}
+function puntosBusqueda(n, pals) {
+  const t = textoBusquedaNino(n);
+  if (pals.every(p => t.includes(p))) return 2;
+  const ws = t.split(/[^a-z0-9]+/).filter(Boolean);
+  let min = 1;
+  for (const p of pals) {
+    if (t.includes(p)) continue;
+    const m = Math.max(0, ...ws.map(w => parecidoPalabra(p, w)));
+    if (m < (p.length >= 6 ? 0.65 : 0.74)) return 0;
+    min = Math.min(min, m);
+  }
+  return min;
+}
 function listaNinos() {
-  const q = (S.busqueda || '').toLowerCase();
-  return D.ninos
-    .filter(n => S.filtroNinos === 'todos' || (S.filtroNinos === 'baja' ? n.baja : S.filtroNinos === 'abandono' ? !n.baja && abandonoAbierto(n) : !n.baja))
-    .filter(n => !q || [n.nombre, n.codigo, n.pais, n.lugarNacimiento, n.ubicacion, n.idiomas, n.nie].join(' ').toLowerCase().includes(q))
-    .sort(S.ordenNinos !== 'nombre' ? porCama : (a, b) => nombreNino(a).localeCompare(nombreNino(b), 'es'));
+  const pals = sinTildes(S.busqueda || '').split(/\s+/).filter(Boolean);
+  const base = D.ninos.filter(n => S.filtroNinos === 'todos' || (S.filtroNinos === 'baja' ? n.baja : S.filtroNinos === 'abandono' ? !n.baja && abandonoAbierto(n) : !n.baja));
+  const orden = S.ordenNinos !== 'nombre' ? porCama : (a, b) => nombreNino(a).localeCompare(nombreNino(b), 'es');
+  S.busquedaParecida = false;
+  if (!pals.length) return base.sort(orden);
+  const exactos = base.filter(n => puntosBusqueda(n, pals) === 2);
+  if (exactos.length) return exactos.sort(orden);
+  const pts = new Map(base.map(n => [n, puntosBusqueda(n, pals)]));
+  const parecidos = base.filter(n => pts.get(n) > 0);
+  if (parecidos.length) S.busquedaParecida = true;
+  return parecidos.sort((a, b) => pts.get(b) - pts.get(a) || orden(a, b));
 }
 // Anterior / siguiente desde la ficha, en el mismo orden que la lista
 function vecinosNino(n) {
@@ -663,6 +777,8 @@ function vecinosNino(n) {
 function montarNinos() {
   const pintar = () => {
     const lista = listaNinos();
+    $('#busca-parecida').innerHTML = S.busquedaParecida
+      ? `<div class="aviso-fotos" style="margin-bottom:10px">🔎 Nadie se llama exactamente «${esc(S.busqueda.trim())}». Estos son los más parecidos:</div>` : '';
     const tarjeta = n => `
       <div class="kid ${n.baja ? 'baja' : ''}" data-action="abrirNino" data-id="${n.id}">
         ${avatar(n)}
@@ -681,10 +797,10 @@ function montarNinos() {
       const sinFoto = lista.filter(n => !n.foto && !n.baja);
       $('#kids').innerHTML = (sinFoto.length ? `<div class="aviso-fotos">📷 <strong>${sinFoto.length} ${sinFoto.length === 1 ? 'niño' : 'niños'} sin foto.</strong> Toca su tarjeta para añadirla.</div>` : '')
         + lista.map(n => `<div class="cara ${n.baja ? 'baja' : ''} ${n.foto ? '' : 'sin-foto'}" data-action="${n.foto ? 'abrirNino' : 'fotoNino'}" data-id="${n.id}">
-          ${n.foto ? `<img src="${esc(srcCara(n))}" alt="">` : `<div class="cara-ini">${esc(iniciales(n))}<span>📷 Añadir foto</span></div>`}
+          ${n.foto ? `<img class="fn" src="${esc(srcCara(n))}" alt="">` : `<div class="cara-ini">${esc(iniciales(n))}<span>📷 Añadir foto</span></div>`}
           ${n.ubicacion ? `<span class="cara-cama">${esc(n.ubicacion)}</span>` : ''}
           <div class="cara-nom">${esc(nombreNino(n))}</div>
-          <div class="cara-meta">${esc([edad(n), n.lugarNacimiento || n.pais].filter(Boolean).join(' · '))}</div></div>`).join('');
+          <div class="cara-meta">${esc([edad(n), n.lugarNacimiento || n.pais].filter(Boolean).join(' · '))}</div>${n.senas ? `<div class="cara-meta cara-senas">👁 ${esc(n.senas)}</div>` : ''}</div>`).join('');
       return;
     }
     if (S.ordenNinos !== 'cama') { $('#kids').innerHTML = lista.map(tarjeta).join(''); return; }
@@ -952,8 +1068,9 @@ function tFicha(n) {
       ${fila('Reseñado', textoResena(n) || 'Sin indicar')}
       ${fila('Ubicación (cama)', textoCama(n.ubicacion))}
       ${n.movil ? fila('Móvil', n.movil) : ''}
+      ${fila('Señas / apodo', n.senas)}
     </dl>
-    ${n.foto ? `<div class="foto-ficha"><img src="${esc(n.foto)}" alt="Foto"><span class="muted tiny">${n.fechaFoto ? 'Foto del ' + fmtNum(n.fechaFoto) : ''}</span></div>`
+    ${n.foto ? `<div class="foto-ficha"><img class="fn" src="${esc(n.foto)}" alt="Foto" data-action="verFoto" title="Si las fotos están ocultas, tócala para verla"><span class="muted tiny">${n.fechaFoto ? 'Foto del ' + fmtNum(n.fechaFoto) : ''}</span></div>`
       : `<button class="btn small" style="margin-top:12px" data-action="editarNino" data-id="${n.id}">📷 Añadir foto</button>`}
     </div>
     ${(otros => otros.trim() ? `<div class="card"><div class="card-title"><h2>Otros datos</h2></div><dl>${otros}</dl></div>` : '')(
@@ -1301,7 +1418,7 @@ function tipoPorHora(min = ahoraMin()) {
 // ======================= Avisos (alarmas del horario y de la agenda) =======================
 // Para que avisen aunque el cuaderno esté bloqueado, se guarda aparte (sin cifrar) SOLO lo
 // necesario: el horario, qué avisar y las HORAS de las citas (nunca títulos ni nombres).
-const AVISOS_DEF = { on: false, antes: 5, comidas: true, duchas: true, moviles: true, otras: false, agenda: true, medicacion: true, parte: true };
+const AVISOS_DEF = { on: false, soloTurno: true, antes: 5, comidas: true, duchas: true, moviles: true, otras: false, agenda: true, medicacion: true, parte: true };
 const cfgAvisos = () => ({ ...AVISOS_DEF, ...(D?.ajustes?.avisos || {}) });
 function espejoAvisos() {
   if (!D) return;
@@ -1315,7 +1432,11 @@ function espejoAvisos() {
       for (const t of D.tratamientos || []) if (!t.precisa && tratActivo(t, f) && !nino(t.ninoId)?.baja) (t.horas || []).forEach(h => hs.add(h));
       for (const h of hs) med.push({ f, h });
     }
-    const esp = { cfg: cfgAvisos(), horario: horario(), citas, med };
+    // Turnos (solo horas o «libre»; sin notas) desde ayer, por si el turno de noche sigue hoy
+    const turnos = {};
+    for (let f = addDays(hoy, -1); f <= hasta; f = addDays(f, 1)) { const t = turnoDia(f);
+      if (t) turnos[f] = TIPOS_TURNO[t.tipo]?.horas && t.ini && t.fin ? { ini: t.ini, fin: t.fin } : { libre: 1 }; }
+    const esp = { cfg: cfgAvisos(), horario: horario(), citas, med, turnos };
     localStorage.setItem('cuaderno-avisos', JSON.stringify(esp));
     // APK: alarmas de Android para los próximos 4 días (se reprograman cada vez que se abre o se guarda)
     if (window.nativo) {
@@ -1324,8 +1445,34 @@ function espejoAvisos() {
         for (const ev of eventosAviso(f, esp)) { const cuando = new Date(`${f}T${ev.hora}:00`).getTime() - antes * 60000;
           if (cuando > ahora + 30000) lista.push({ cuando, k: ev.k, ...textoAviso(ev, antes) }); } }
       window.nativo.programarAvisos(lista.sort((a, b) => a.cuando - b.cuando));
+      window.nativo.widget?.(datosWidget(esp));
     }
   } catch (_) {}
+}
+// Widget de Android «Lo que toca»: todo el horario, medicación, parte y citas de 4 días (aunque los avisos
+// estén apagados), con la hora de fin de cada actividad y los ratos fuera de turno. Sin nombres.
+function datosWidget(esp) {
+  const hoy = hoyISO(), cfg = { ...esp.cfg, on: true, comidas: true, duchas: true, moviles: true, otras: true, medicacion: true, agenda: true, parte: true };
+  const e2 = { ...esp, cfg }, hz = horario(), ev = [], ICO = { parte: '📋', med: '💊', agenda: '📅', d: '🍽', f: '🍎', a: '🍽', m: '🍽', c: '🍽', u: '🚿', e: '📱', p: '📱' };
+  const ms = (f, h) => new Date(`${f}T${h}:00`).getTime();
+  for (let i = 0; i < 4; i++) { const f = addDays(hoy, i);
+    for (const x of eventosAviso(f, e2)) {
+      const t = ms(f, x.hora), h = x.id.startsWith('h-') && hz.find(y => y.ini === x.hora && y.txt === x.titulo);
+      let fin = h ? ms(f, h.fin) : 0; if (fin && fin <= t) fin += 86400000;
+      ev.push({ t, f: fin, x: x.titulo, i: ICO[x.k] || '🕘', k: x.k || '' });
+    } }
+  ev.sort((a, b) => a.t - b.t);
+  const fuera = [];
+  if (cfg.soloTurno && esp.turnos) { let ini = null;
+    for (let i = 0; i < 4; i++) { const f = addDays(hoy, i);
+      for (let m = 0; m < 1440; m += 15) {
+        const hh = String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0'), t = ms(f, hh), dentro = enMiTurno(f, hh, esp.turnos);
+        if (!dentro && ini == null) ini = t;
+        if (dentro && ini != null) { fuera.push({ a: ini, b: t }); ini = null; }
+      } }
+    if (ini != null) fuera.push({ a: ini, b: ms(addDays(hoy, 4), '00:00') });
+  }
+  return { ev, fuera, hasta: ms(addDays(hoy, 4), '00:00') };
 }
 function leerEspejo() { try { return JSON.parse(localStorage.getItem('cuaderno-avisos') || 'null'); } catch (_) { return null; } }
 function categoriaDe(txt) {
@@ -1351,7 +1498,16 @@ function eventosAviso(fecha, e = leerEspejo()) {
   if (e.cfg.medicacion) for (const m of e.med || []) if (m.f === fecha) out.push({ id: `m-${m.h}`, hora: m.h, titulo: 'Medicación', k: 'med' });
   if (e.cfg.parte) for (const h of HORAS_PARTE) out.push({ id: `p-${h}`, hora: h, titulo: 'Parte de Teams', k: 'parte' });
   if (e.cfg.agenda) for (const c of e.citas || []) if (c.f === fecha) out.push({ id: `c-${c.id}`, hora: c.h, titulo: 'Cita de la agenda', k: 'agenda' });
-  return out;
+  return e.cfg.soloTurno && e.turnos ? out.filter(ev => enMiTurno(fecha, ev.hora, e.turnos)) : out;
+}
+// ¿Esa hora cae dentro de mi turno? Día libre, vacaciones o baja → no. Día sin apuntar → sí (como siempre).
+function enMiTurno(fecha, hora, turnos) {
+  const m = aMin(hora), cruza = t => t && !t.libre && aMin(t.fin) <= aMin(t.ini);
+  const ayer = turnos[addDays(fecha, -1)], hoy = turnos[fecha];
+  if (cruza(ayer) && m < aMin(ayer.fin)) return true;
+  if (!hoy) return true;
+  if (hoy.libre) return false;
+  return cruza(hoy) ? m >= aMin(hoy.ini) : m >= aMin(hoy.ini) && m < aMin(hoy.fin);
 }
 function comprobarAvisos() {
   if (window.nativo) return;
@@ -1401,6 +1557,8 @@ async function lanzarAviso(ev, antes) {
 let avisoPendiente = null;
 function abrirDesdeAviso(k) {
   if (!D) { avisoPendiente = k; return; }
+  if (k === 'ir-recuento') { S.view = 'recuento'; S.childId = null; if (!$('#app').classList.contains('hidden')) render(); return; }
+  if (k === 'ir-salida' || k === 'ir-abandono') { S.view = 'inicio'; S.childId = null; if (!$('#app').classList.contains('hidden')) render(); setTimeout(k === 'ir-salida' ? abrirSalidaRapida : abrirAbandonoRapido, 80); return; }
   if (k === 'parte') { S.view = 'inicio'; if (!$('#app').classList.contains('hidden')) render(); setTimeout(abrirParteTeams, 60); return; }
   if (k === 'agenda') S.view = 'agenda';
   else if (k) { S.view = 'recuento'; S.recTipo = k; S.recVista = 'camas'; S.recFecha = hoyISO(); if (k === 'u') S.recTurno = turnoPorHora(); }
@@ -1452,6 +1610,7 @@ function tarjetaAvisos() {
       ${chk('otras', '🗓 El resto de actividades del horario')}
       ${chk('medicacion', '💊 Tomas de medicación (a la hora de cada toma)')}
       ${chk('agenda', '📅 Citas de la agenda que tengan hora')}
+      ${chk('soloTurno', '👩‍💼 Solo durante mi turno (según lo apuntado en Turnos). Los días libres, de vacaciones o de baja no avisa; si un día no está apuntado, avisa como siempre')}
       ${chk('parte', '📋 Horas del parte de Teams (07:00, 09:30, 12:30, 15:00…): al tocar el aviso se abre el parte')}
       <div class="field" style="max-width:260px;margin-top:8px"><label>Avisar</label>
         <select id="av-antes">${[[0, 'a la hora justa'], [5, '5 minutos antes'], [10, '10 minutos antes'], [15, '15 minutos antes']].map(([v, t]) => `<option value="${v}" ${Number(c.antes) === v ? 'selected' : ''}>${t}</option>`).join('')}</select></div>
@@ -1605,6 +1764,7 @@ function vRecuento() {
       <button class="btn" data-action="recDia" data-d="1" title="Día siguiente" ${esHoy ? 'disabled' : ''}>▶</button>
       ${esHoy ? '' : '<button class="btn" data-action="recHoy">Hoy</button>'}
       <button class="btn ${D.ajustes.recFotos ? 'primary' : ''}" data-action="recFotos" title="Ver la foto de cada niño en su cama">📷 Fotos</button>
+      ${D.ajustes.recFotos ? botonOcultarFotos() : ''}
       <button class="btn" data-action="parte" title="Parte diario en papel, con camas y nombres">🖨 Parte</button>
     </div></div>
   ${segMod}<div class="seg rec-tipos">${tabs}<button class="${S.recVista === 'tabla' ? 'on' : ''}" data-action="recVista">📋 Tabla del día</button></div>`;
@@ -1639,7 +1799,7 @@ function tileRec(n, f, k) {
     const dias = u ? diasEntre(u, f) : null;
     extra = u ? `<span class="${dias >= 2 ? 'rec-alerta' : ''}">hace ${dias} d</span>` : '<span class="rec-alerta">sin ducha</span>';
   }
-  const foto = D.ajustes.recFotos ? `<span class="rec-foto">${n.foto ? `<img src="${esc(srcCara(n))}" alt="">` : `<span class="rec-ini">${esc(iniciales(n))}</span>`}${hora ? '<i class="rec-ok">✓</i>' : ''}</span>` : '';
+  const foto = D.ajustes.recFotos ? `<span class="rec-foto">${n.foto ? `<img class="fn" src="${esc(srcCara(n))}" alt="">` : `<span class="rec-ini">${esc(iniciales(n))}</span>`}${hora ? '<i class="rec-ok">✓</i>' : ''}</span>` : '';
   return `<button class="rec-tile ${hora ? 'on' : ''} ${foto ? 'con-foto' : ''}" data-action="recToggle" data-id="${n.id}" data-busca="${esc(sinTildes([n.movil, nombreNino(n), n.ubicacion].join(' ')).toLowerCase())}" title="${esc(nombreNino(n))}">${foto}
     <b>${esc(n.ubicacion || iniciales(n))}</b><span class="rec-nom">${abandonoAbierto(n) ? '🏃 ' : salidaAbierta(n) ? '🚶 ' : ''}${esc(nombreNino(n))}</span>${esRecMovil(k) ? `<span class="rec-movil">📱 ${n.movil ? esc(n.movil) : 'sin modelo'}</span>` : ''}<span class="rec-hora">${extra || (abandonoAbierto(n) ? '<span class="rec-alerta">abandono</span>' : salidaAbierta(n) ? `<span class="rec-salida">${esc(salidaAbierta(n).motivo || 'salida')}</span>` : '')}</span></button>`;
 }
@@ -1955,7 +2115,7 @@ function abrirPuntual(ninoId, fecha = hoyISO()) {
 }
 function filaPuntual(x, conNino) {
   const n = nino(x.ninoId);
-  return `<div class="med-fila si">${conNino && n ? (n.foto ? `<img class="med-foto" src="${esc(srcCara(n))}" alt="">` : avatar(n, 'sm')) : ''}
+  return `<div class="med-fila si">${conNino && n ? (n.foto ? `<img class="med-foto fn" src="${esc(srcCara(n))}" alt="">` : avatar(n, 'sm')) : ''}
     <div class="med-quien">${conNino && n ? `${n.ubicacion ? `<b>🛏 ${esc(n.ubicacion)}</b> ` : ''}<a href="#" data-action="abrirNino" data-id="${n.id}" data-tab="ficha">${esc(nombreNino(n))}</a>` : ''}
       <div class="med-que">💊 ${esc(textoPuntual(x))}${x.motivo ? ` <span class="muted">· ${esc(x.motivo)}</span>` : ''}${x.nota ? ` <span class="muted">· ${esc(x.nota)}</span>` : ''}</div></div>
     <div class="med-estado"><span class="chip teal">✓ ${conNino ? '' : esc(x.fecha === hoyISO() ? 'hoy' : fmtNum(x.fecha)) + ' · '}${esc(x.hora)}</span></div>
@@ -1971,7 +2131,7 @@ function bloquePuntualesDia(f, lista) {
 
 // ---- Pestaña «💊 Medicación» del Recuento ----
 function filaToma({ t, n, prog, x }, f) {
-  const foto = n.foto ? `<img class="med-foto" src="${esc(srcCara(n))}" alt="">` : avatar(n, 'sm');
+  const foto = n.foto ? `<img class="med-foto fn" src="${esc(srcCara(n))}" alt="">` : avatar(n, 'sm');
   const estado = x ? (x.estado === 'si' ? `<span class="chip teal">✓ Dada${x.hora ? ' · ' + esc(x.hora) : ''}</span>` : `<span class="chip coral">✗ No tomada${x.motivo ? ': ' + esc(x.motivo) : ''}</span>`)
     : tomaAtrasada(f, prog) ? '<span class="chip coral">Pendiente</span>' : '';
   const botones = x ? `<button class="btn small" data-action="tomaDeshacer" data-t="${t.id}" data-p="${prog}" title="Deshacer">↺</button>`
@@ -2003,7 +2163,7 @@ function vistaMedicacion(f, lista) {
       ${g.map(x => filaToma(x, f)).join('')}</div>`; }).join('')}
   ${prec.length ? `<div class="card med-grupo"><div class="card-title"><h2>Si precisa</h2><span class="muted tiny">sin horario fijo</span></div>
     ${prec.map(({ t, n }) => { const hoyT = tomasPrecisa.filter(x => x.tratId === t.id);
-      return `<div class="med-fila">${n.foto ? `<img class="med-foto" src="${esc(srcCara(n))}" alt="">` : avatar(n, 'sm')}
+      return `<div class="med-fila">${n.foto ? `<img class="med-foto fn" src="${esc(srcCara(n))}" alt="">` : avatar(n, 'sm')}
         <div class="med-quien">${n.ubicacion ? `<b>🛏 ${esc(n.ubicacion)}</b> ` : ''}<a href="#" data-action="abrirNino" data-id="${n.id}" data-tab="ficha">${esc(nombreNino(n))}</a>
           <div class="med-que">💊 ${esc(textoTrat(t))}${t.motivo ? ` <span class="muted">· ${esc(t.motivo)}</span>` : ''}</div>
           ${hoyT.length ? `<div class="tiny">${hoyT.map(x => `<span class="chip teal">✓ ${esc(x.hora)}${x.motivo ? ' · ' + esc(x.motivo) : ''} <a href="#" data-action="tomaPrecisaBorrar" data-id="${esc(x.id)}" title="Borrar">✕</a></span>`).join(' ')}</div>` : ''}</div>
@@ -2424,7 +2584,7 @@ function chipSalida(n) {
 function selectorNinos(lista, { ocupado = () => '' } = {}) {
   return `<div class="sel-barra"><input type="search" class="sel-buscar" placeholder="Buscar nombre o cama…"><button type="button" class="btn small sel-todos">Marcar todos</button><span class="muted tiny sel-cuenta">0 marcados</span></div>
     <div class="sel-ninos">${lista.map(n => { const oc = ocupado(n); return `<button type="button" class="sel-nino ${oc ? 'ocupado' : ''}" data-id="${n.id}" ${oc ? `disabled title="${esc(oc)}"` : ''} data-txt="${esc((nombreNino(n) + ' ' + (n.ubicacion || '')).toLowerCase())}">
-      ${n.foto ? `<img src="${esc(srcCara(n))}" alt="">` : `<span class="sel-ini" style="background:${colorNino(n)}">${esc(iniciales(n))}</span>`}
+      ${n.foto ? `<img class="fn" src="${esc(srcCara(n))}" alt="">` : `<span class="sel-ini" style="background:${colorNino(n)}">${esc(iniciales(n))}</span>`}
       <b>${esc(n.ubicacion || '')}</b><span>${esc(nombreNino(n))}</span>${oc ? `<i>${esc(oc)}</i>` : ''}</button>`; }).join('')}</div>`;
 }
 function montarSelector(dlg) {
@@ -3261,6 +3421,11 @@ function vAjustes() {
     <div class="field" style="max-width:340px"><label>Bloquear automáticamente tras</label>
       <select id="aj-bloqueo">${[[2, '2 minutos'], [3, '3 minutos'], [5, '5 minutos'], [10, '10 minutos'], [20, '20 minutos'], [30, '30 minutos'], [0, 'Nunca (no recomendado)']].map(([v, t]) => `<option value="${v}" ${Number(a.bloqueoMin) === v ? 'selected' : ''}>${t} sin usar</option>`).join('')}</select>
     </div>
+    <div class="field" style="max-width:420px"><label>Al salir de la app (WhatsApp, una llamada…), bloquear si estás fuera más de</label>
+      <select id="aj-bloqueo-salir">${[[0, 'No bloquear al salir'], [0.25, '15 segundos'], [1, '1 minuto'], [5, '5 minutos'], [15, '15 minutos']].map(([v, t]) => `<option value="${v}" ${minBloqueoSalir() === v ? 'selected' : ''}>${t}</option>`).join('')}</select>
+      <small class="hint">Solo en este dispositivo. Si estás rellenando una ventana (por ejemplo, haciendo una foto con la cámara), no se bloquea para no perder lo escrito.</small></div>
+    <div class="section-label" style="margin-top:10px">🌙 Apariencia (solo en este dispositivo)</div>
+    ${botonTema()}
     <div class="section-label" style="margin-top:10px">🛏 Camas del centro</div>
     <div class="grid2">
       <div class="field"><label>Número de literas</label><input id="aj-literas" type="number" min="0" max="500" inputmode="numeric" value="${esc(a.literas || '')}" placeholder="Ej.: 55">
@@ -3287,6 +3452,12 @@ function vAjustes() {
     <div class="card-title"><h2>Seguridad</h2></div>
     <p class="muted" style="margin-top:0">Los datos están cifrados (AES‑256) con tu contraseña. Sin ella no se pueden abrir.</p>
     <button class="btn" data-action="cambiarPw">Cambiar contraseña</button>
+    ${window.nativo?.privacidad ? `<div class="section-label" style="margin-top:18px">Apps recientes y capturas</div>
+    <label class="check"><input type="checkbox" data-action="privacidadApk" ${localStorage.getItem('privacidad-apk') === '1' ? 'checked' : ''}> Ocultar el cuaderno en «apps recientes» (se ve en blanco) y no dejar hacer capturas de pantalla</label>
+    <p class="muted tiny" style="margin:4px 0 0">Si lo activas, para mandar una captura de un fallo tendrás que quitarlo antes.</p>` : ''}
+    <div class="section-label" style="margin-top:18px">Fotos de los niños</div>
+    <p class="muted" style="margin-top:0">Para que no se vean las caras si alguien mira la pantalla. Solo en este dispositivo; los informes en PDF las llevan igual. Con las fotos ocultas, en la ficha puedes tocar la foto para verla un momento.</p>
+    ${botonOcultarFotos()}
     ${window.api.huella ? `<div class="section-label" style="margin-top:18px">Desbloqueo con huella</div><div id="huella-estado" class="muted">Comprobando…</div>` : ''}
   </div>
   <div class="card" style="max-width:720px">
@@ -3336,6 +3507,7 @@ document.addEventListener('change', e => {
   if (id === 'aj-edu') { D.ajustes.educadora = e.target.value.trim(); guardar(); }
   if (id === 'aj-centro') { D.ajustes.centro = e.target.value.trim(); guardar(); $('#brand-centro').textContent = D.ajustes.centro; toast(D.ajustes.centro ? 'Centro guardado' : 'Centro borrado'); }
   if (id === 'aj-bloqueo') { D.ajustes.bloqueoMin = Number(e.target.value); guardar(); }
+  if (id === 'aj-bloqueo-salir') { localStorage.setItem('bloqueo-salir', e.target.value); toast('Guardado en este dispositivo'); }
   if (e.target.classList.contains('av-in')) {
     D.ajustes.avisos = { ...cfgAvisos(), [e.target.dataset.k]: e.target.checked };
     guardar(); render();
@@ -3386,6 +3558,7 @@ const AYUDA_NINO = {
   fechaResena: 'Solo si está reseñado.',
   nie: 'El NIE que le dan al reseñarlo. Ej.: Z1234567X. Si se pega del mensaje de Teams («Reseñado: Z5516877X») se rellena solo.',
   '#add-doc': 'Pasaporte, NIE, tarjeta sanitaria… con su fecha de caducidad: la app avisa 45 días antes. Si no tiene ninguno, déjalo vacío.',
+  senas: 'Lo que ayuda a reconocerle a simple vista: una cicatriz, un tatuaje, cómo le llaman los demás. Se puede buscar en Niños.',
   codigo: 'Nº de expediente, o un código propio si prefieres no usar el nombre. Ej.: EXP-014',
   edadEstimada: 'Solo si no se conoce la fecha de nacimiento. Ej.: 11',
   colegio: 'Ej.: CEIP Ejemplo · 5º Primaria',
@@ -3504,7 +3677,7 @@ function formNinoHTML(n) {
   </div>
   <div class="grid2">
     <div class="field"><label>NIE (de la reseña)</label><input name="nie" value="${esc(n.nie)}" placeholder="Ej.: Z1234567X" style="text-transform:uppercase" autocapitalize="characters"></div>
-    <div></div>
+    <div class="field"><label>Señas / apodo</label><input name="senas" value="${esc(n.senas)}" placeholder="Ej.: cicatriz en la ceja · le llaman Chico"></div>
   </div>
   <label>Documentación</label>
   <div class="list-edit" id="documentos">${n.documentos.map(d => filaDoc(d)).join('')}</div>
@@ -3664,7 +3837,7 @@ function abrirFormNino(existente, inicial = {}) {
     },
     alAceptar: dlg => {
       const f = dlg.querySelector('form');
-      for (const k of ['nombre', 'codigo', 'fechaNacimiento', 'anioNacimiento', 'edadEstimada', 'fechaLlegada', 'procedencia', 'traidoPor', 'nie', 'pais', 'lugarNacimiento', 'ubicacion', 'movil', 'resenado', 'fechaResena', 'colegio', 'idiomas', 'nivelEspanol', 'alergias', 'medicacion', 'dieta', 'salud', 'observaciones'])
+      for (const k of ['nombre', 'codigo', 'fechaNacimiento', 'anioNacimiento', 'edadEstimada', 'fechaLlegada', 'procedencia', 'traidoPor', 'nie', 'senas', 'pais', 'lugarNacimiento', 'ubicacion', 'movil', 'resenado', 'fechaResena', 'colegio', 'idiomas', 'nivelEspanol', 'alergias', 'medicacion', 'dieta', 'salud', 'observaciones'])
         n[k] = f.elements[k].value.trim();
       if (!n.nombre && !n.codigo) { toast('Pon un nombre o un código'); return false; }
       n.ubicacion = n.ubicacion.toUpperCase().replace(/\s+/g, '');
@@ -3851,6 +4024,10 @@ function htmlInforme(n, op) {
 
 // ======================= Acciones =======================
 const ACCIONES = {
+  tema: d => { if (d.t === 'auto') localStorage.removeItem('tema'); else localStorage.setItem('tema', d.t); aplicarTema(); render(); },
+  privacidadApk: (d, el) => { const on = el.checked; if (on) localStorage.setItem('privacidad-apk', '1'); else localStorage.removeItem('privacidad-apk'); window.nativo?.privacidad?.(on); toast(on ? 'Oculto en apps recientes y sin capturas' : 'Se ve en apps recientes y se pueden hacer capturas'); },
+  ocultarFotos: () => { fotosOcultas(!fotosOcultas()); render(); },
+  verFoto: (d, el) => { if (!fotosOcultas()) return; el.classList.add('ver'); clearTimeout(el._t); el._t = setTimeout(() => el.classList.remove('ver'), 5000); },
   lock: bloquear,
   abrirNino: d => irANino(d.id, d.tab),
   tab: d => { S.tab = d.tab; S.filtroEtiqueta = ''; render(); },

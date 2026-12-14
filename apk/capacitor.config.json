@@ -4,6 +4,11 @@
   "webDir": "www",
   "backgroundColor": "#f6f3ee",
   "plugins": {
-    "LocalNotifications": { "iconColor": "#154c4a" }
+    "LocalNotifications": {
+      "iconColor": "#154c4a"
+    },
+    "PrivacyScreen": {
+      "enable": false
+    }
   }
 }
