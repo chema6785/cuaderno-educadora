@@ -2,7 +2,7 @@
 /* Cuaderno Educadora — interfaz. Todo el estado vive en `D` y se guarda cifrado vía window.api. */
 
 // ======================= Constantes =======================
-const VERSION_APP = '1.43.3'; // igual que package.json (preparar-web.js lo comprueba)
+const VERSION_APP = '1.43.4'; // igual que package.json (preparar-web.js lo comprueba)
 const ETIQUETAS = ['Conducta', 'Escuela', 'Salud', 'Emocional', 'Familia', 'Idioma', 'Convivencia', 'Logro', 'Ocio', 'Documentación'];
 const ANIMOS = {
   1: { face: '😢', txt: 'Muy mal' },
@@ -1125,7 +1125,7 @@ function tFicha(n) {
       ${fila('Fecha de nacimiento', textoNacimiento(n))}
       ${fila('Lugar de nacimiento', [n.lugarNacimiento, n.pais].filter(Boolean).join(', '))}
       ${fila('Fecha de entrada (a España)', n.fechaLlegada && fmtNum(n.fechaLlegada) + ` (hace ${diasEntre(n.fechaLlegada, hoy)} días)`)}
-      ${fila('Ingreso en este centro', n.alta && `${fmtNum(n.alta.slice(0, 10))} a las ${n.alta.slice(11, 16)}`)}
+      ${fila('Ingreso en este centro', n.alta && `${fmtNum(n.alta.slice(0, 10))}${n.alta.slice(11, 16) && n.alta.slice(11, 16) !== '00:00' ? ' a las ' + n.alta.slice(11, 16) : ''}`)}
       ${fila('Centro de procedencia', n.procedencia)}
       ${fila('Traído por', n.traidoPor)}
       ${fila('Documentación', textoDocs(n))}
@@ -1139,7 +1139,8 @@ function tFicha(n) {
     </div>
     ${(otros => otros.trim() ? `<div class="card"><div class="card-title"><h2>Otros datos</h2></div><dl>${otros}</dl></div>` : '')(
       fila('Código / expediente', n.codigo) + fila('Edad estimada', !n.fechaNacimiento && !n.anioNacimiento && n.edadEstimada ? n.edadEstimada + ' años' : '') +
-      fila('Idiomas', n.idiomas) + fila('Nivel de español', n.nivelEspanol) + fila('Colegio / curso', n.colegio))}
+      fila('Idiomas', n.idiomas) + fila('Nivel de español', n.nivelEspanol) + fila('Colegio / curso', n.colegio) +
+      fila('Decreto de edad', n.decretoEdad) + fila('Doc. de Marruecos', n.docMarruecos) + fila('Desamparo', n.desamparo) + fila('Documentación (trámite)', n.documentacion) + fila('Estado', n.estado))}
     ${recuentoNino(n)}
     <div class="card"><div class="card-title"><h2>Salud y cuidados</h2></div><dl>
       ${fila('Alergias', n.alergias || 'Ninguna conocida')}${fila('Otras indicaciones de medicación', n.medicacion)}${fila('Dieta / religión', n.dieta)}${fila('Observaciones', n.salud)}
@@ -1943,7 +1944,65 @@ async function leerWordParte(file) {
     }
     if (nums.length && seccion) secciones.push({ nombre: seccion, desde: Math.min(...nums), hasta: Math.max(...nums) });
   }
-  return { filas, secciones };
+  return { filas, secciones, listado: leerListadoMenores(body, txt) };
+}
+// Listado de «Menores presentes» (EXP., DECRETO EDAD, DOC.MARRO, NIE, NOMBRE Y APELLIDOS, FECHA NACIMIENTO, FECHA INGRESO, DESAMP, DOCUMENT., ESTADO ACTUAL)
+const siNo = t => /^S[IÍ]$/i.test(t) ? 'Sí' : /^NO$/i.test(t) ? 'No' : t;
+function leerListadoMenores(body, txt) {
+  const out = [];
+  const fecha = t => { const m = String(t).match(/(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{2,4})/); return m ? `${m[3].length === 2 ? '20' + m[3] : m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}` : ''; };
+  for (const tbl of body ? body.getElementsByTagName('w:tbl') : []) {
+    let col = null;
+    for (const tr of tbl.getElementsByTagName('w:tr')) {
+      const c = [...tr.getElementsByTagName('w:tc')].map(txt);
+      if (!col) { const k = c.map(x => sinTildes(x).toUpperCase().replace(/[^A-Z]/g, ''));
+        const i = p => k.findIndex(x => p.test(x));
+        if (i(/^NOMBRE/) >= 0 && i(/^NIE$/) >= 0) col = { exp: i(/^EXP/), dec: i(/^DECRETO/), marr: i(/^DOCMARR/), nie: i(/^NIE$/), nom: i(/^NOMBRE/), nac: i(/NACIMIENTO/), ing: i(/INGRESO/), desamp: i(/^DESAMP/), doc: i(/^DOCUMENT/), est: i(/^ESTADO/) };
+        continue; }
+      const v = k => (col[k] >= 0 ? (c[col[k]] || '').replace(/\s+/g, ' ').trim() : '');
+      if (!v('nom')) continue;
+      const dec = sinTildes(v('dec')).toUpperCase();
+      out.push({ nombre: v('nom'), codigo: v('exp'), nie: v('nie').toUpperCase().replace(/\s/g, ''), fechaNacimiento: fecha(v('nac')), ingreso: fecha(v('ing')),
+        decretoEdad: /^SI/.test(dec) ? 'Sí' : /^NO/.test(dec) ? 'No' : /PDTE|PEND/.test(dec) ? 'Pendiente' : v('dec'),
+        docMarruecos: siNo(v('marr')), desamparo: siNo(v('desamp')), documentacion: v('doc'), estado: v('est') ? v('est')[0].toUpperCase() + v('est').slice(1).toLowerCase() : '' });
+    }
+    if (col) break;
+  }
+  return out;
+}
+const CAMPOS_LISTADO = [['codigo', 'Expediente', false], ['nie', 'NIE', false], ['fechaNacimiento', 'Fecha de nacimiento', false], ['ingreso', 'Ingreso en este centro', false],
+  ['decretoEdad', 'Decreto de edad', true], ['docMarruecos', 'Doc. de Marruecos', true], ['desamparo', 'Desamparo', true], ['documentacion', 'Documentación (trámite)', true], ['estado', 'Estado', true]];
+function diferenciasListado(lista) {
+  const act = D.ninos.filter(n => !n.baja && !n.ejemplo), usados = new Set(), pares = [], sinPar = [];
+  const clave = t => normNombre(t).split(' ').sort().join('');
+  for (const f of lista) {
+    const n = act.find(x => !usados.has(x.id) && ((f.nie && x.nie && x.nie.toUpperCase().replace(/\s/g, '') === f.nie) || clave(x.nombre) === clave(f.nombre)));
+    if (n) { usados.add(n.id); pares.push([f, n]); } else sinPar.push(f);
+  }
+  const nuevos = [];
+  for (const f of sinPar) {
+    let mejor = null, pm = 0;
+    for (const x of act) { if (usados.has(x.id)) continue;
+      const sc = Math.max(parecido(clave(f.nombre), clave(x.nombre)), parecido(normNombre(f.nombre), normNombre(x.nombre))) + (f.fechaNacimiento && f.fechaNacimiento === x.fechaNacimiento ? 0.1 : 0);
+      if (sc > pm) { pm = sc; mejor = x; } }
+    if (mejor && pm >= 0.8) { usados.add(mejor.id); pares.push([f, mejor]); } else nuevos.push(f);
+  }
+  const dif = [], valorApp = (n, k) => k === 'ingreso' ? (n.alta || '').slice(0, 10) : (n[k] || '');
+  const ver = (k, x) => (['fechaNacimiento', 'ingreso'].includes(k) && x ? fmtNum(x) : x);
+  const poner = (n, k, x) => { if (k === 'ingreso') n.alta = `${x}T${(n.alta || '').slice(11, 16) || '00:00'}`; else n[k] = x; if (k === 'nie') n.resenado ||= 'Sí'; };
+  for (const [f, n] of pares) {
+    if (normNombre(f.nombre) !== normNombre(n.nombre) && clave(f.nombre) !== clave(n.nombre)) dif.push({ g: 'cambios', n, campo: 'Nombre', app: n.nombre, word: f.nombre, on: false, hacer: () => { n.nombre = f.nombre; } });
+    for (const [k, t, manda] of CAMPOS_LISTADO) {
+      const w = f[k], a = valorApp(n, k);
+      if (!w || sinTildes(String(w)).replace(/\s/g, '') === sinTildes(String(a)).replace(/\s/g, '')) continue;
+      dif.push({ g: a ? 'cambios' : 'nuevosDatos', n, campo: t, app: a ? ver(k, a) : '(vacío)', word: ver(k, w), on: !a || manda, hacer: () => poner(n, k, w) });
+    }
+  }
+  for (const f of nuevos) dif.push({ g: 'nuevos', campo: 'Crear ficha', word: [f.nombre, f.fechaNacimiento && fmtNum(f.fechaNacimiento), f.nie].filter(Boolean).join(' · '), on: false,
+    hacer: () => { const n = { id: uid(), nombre: f.nombre, contactos: [], documentos: [], objetivos: [], abandonos: [] };
+      for (const [k] of CAMPOS_LISTADO) if (f[k]) poner(n, k, f[k]);
+      D.ninos.push(n); } });
+  return { dif, noEsta: act.filter(n => !usados.has(n.id)), pares: pares.length, filas: lista.length, libres: 0, listado: true };
 }
 // Lista de diferencias entre el Word y la app. Cada una trae si va marcada y qué hacer al aplicarla.
 function diferenciasWord(w) {
@@ -1984,7 +2043,7 @@ function abrirCompararWord() {
   let res = null;
   modal({
     titulo: '📄 Comparar con el Word del parte', ok: 'Aplicar lo marcado',
-    cuerpo: `<p class="muted" style="margin-top:0">Elige el Word del control diario (camas, nombres y móviles). Se lee <strong>aquí, en este aparato</strong>: no se envía a ningún sitio. Luego te enseña lo que no cuadra con la app y eliges qué cambiar.</p>
+    cuerpo: `<p class="muted" style="margin-top:0">Elige el Word del control diario (camas, nombres y móviles) o el listado de <strong>menores presentes</strong> (expediente, NIE, decreto, documentación…). Se lee <strong>aquí, en este aparato</strong>: no se envía a ningún sitio. Luego te enseña lo que no cuadra con la app y eliges qué cambiar.</p>
       <input type="file" id="cw-file" accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document">
       <div id="cw-res" style="margin-top:12px"></div>`,
     alAbrir: dlg => {
@@ -1994,6 +2053,7 @@ function abrirCompararWord() {
         cont.innerHTML = '<p class="muted">Leyendo…</p>';
         try {
           const w = await leerWordParte(file);
+          if (w.listado.length) { res = diferenciasListado(w.listado); pintarListado(); return; }
           if (!w.filas.length) { cont.innerHTML = '<p class="error">No he encontrado filas con cama («13-B») y nombre en ese Word.</p>'; res = null; return; }
           res = diferenciasWord(w);
           const fila = (d, i) => `<label class="cw-dif"><input type="checkbox" data-i="${i}" ${d.on ? 'checked' : ''}>
@@ -2008,6 +2068,21 @@ function abrirCompararWord() {
               <p>${res.noEsta.map(n => `<span class="chip">${esc(nombreNino(n))}${n.ubicacion ? ' · ' + esc(n.ubicacion) : ''}</span>`).join(' ')}</p>` : ''}`;
         } catch (err) { res = null; cont.innerHTML = `<p class="error">${esc(err.message || 'No se ha podido leer el archivo.')}</p>`; }
       });
+      function pintarListado() {
+        const fila = (d, i) => `<label class="cw-dif"><input type="checkbox" data-i="${i}" ${d.on ? 'checked' : ''}>
+          <span><strong>${d.n ? esc(nombreNino(d.n)) + ' — ' : ''}${esc(d.campo)}</strong>${d.app !== undefined ? `<span class="cw-app">App: ${esc(String(d.app))}</span>` : ''}<span class="cw-word">Listado: ${esc(String(d.word))}</span></span></label>`;
+        const grupo = (g, t, nota) => { const l = res.dif.map((d, i) => [d, i]).filter(([d]) => d.g === g); return l.length ? `<h3 class="cw-h">${t} (${l.length})</h3>${nota ? `<p class="muted tiny" style="margin:0 0 6px">${nota}</p>` : ''}${l.map(([d, i]) => fila(d, i)).join('')}` : ''; };
+        cont.innerHTML = `<div class="parte-info">Listado de menores presentes: <strong>${res.filas}</strong> niños · encontrados en la app: <strong>${res.pares}</strong></div>
+          <p class="row" style="gap:6px;margin:8px 0"><button type="button" class="btn small" id="cw-todo">Marcar todo</button><button type="button" class="btn small" id="cw-nada">Desmarcar todo</button></p>
+          ${res.dif.length ? '' : '<p style="color:var(--teal)">✅ Las fichas ya tienen todo lo del listado.</p>'}
+          ${grupo('nuevosDatos', 'Datos que faltan en las fichas', 'Marcado = se añade a la ficha.')}
+          ${grupo('cambios', 'Datos distintos', 'Lo administrativo (decreto, documentación, estado…) viene marcado porque el listado es lo más reciente. El nombre, NIE, fechas y expediente vienen sin marcar: mira cuál está bien.')}
+          ${grupo('nuevos', 'Están en el listado y no en la app', 'Si los marcas se crea una ficha con los datos del listado.')}
+          ${res.noEsta.length ? `<h3 class="cw-h">Están en la app y no en el listado (${res.noEsta.length})</h3><p class="muted tiny" style="margin:0 0 6px">No se cambia nada. Mira si se han ido o si faltan en el listado.</p>
+            <p>${res.noEsta.map(n => `<span class="chip">${esc(nombreNino(n))}</span>`).join(' ')}</p>` : ''}`;
+        cont.querySelector('#cw-todo').onclick = () => cont.querySelectorAll('.cw-dif input').forEach(c => { c.checked = true; });
+        cont.querySelector('#cw-nada').onclick = () => cont.querySelectorAll('.cw-dif input').forEach(c => { c.checked = false; });
+      }
     },
     alAceptar: dlg => {
       if (!res) { toast('Elige primero el Word'); return false; }
@@ -3829,6 +3904,18 @@ function formNinoHTML(n) {
     <div class="field"><label>Edad estimada (si no hay fecha)</label><input type="number" min="0" max="18" name="edadEstimada" value="${esc(n.edadEstimada)}"></div>
     <div class="field"><label>Colegio / curso</label><input name="colegio" value="${esc(n.colegio)}"></div>
   </div>
+  <div class="section-label">Situación administrativa</div>
+  <div class="grid3">
+    <div class="field"><label>Decreto de edad</label><select name="decretoEdad">${opt(['Sí', 'No', 'Pendiente'], n.decretoEdad)}</select></div>
+    <div class="field"><label>Doc. de Marruecos</label><input name="docMarruecos" value="${esc(n.docMarruecos)}" list="doc-marr" placeholder="Acta de nacimiento, EAN…">
+      <datalist id="doc-marr">${['Sí', 'No', 'Acta de nacimiento', 'EAN'].map(x => `<option value="${x}">`).join('')}</datalist></div>
+    <div class="field"><label>Desamparo</label><input name="desamparo" value="${esc(n.desamparo)}" placeholder="Sí, No, fecha…"></div>
+  </div>
+  <div class="grid2">
+    <div class="field"><label>Documentación (trámite)</label><input name="documentacion" value="${esc(n.documentacion)}" placeholder="Pdte. decreto, decreto 666-26 / doc…"></div>
+    <div class="field"><label>Estado</label><input name="estado" value="${esc(n.estado)}" list="estados-ac" placeholder="Acogida, acogido…">
+      <datalist id="estados-ac">${['Acogida', 'Acogido'].map(x => `<option value="${x}">`).join('')}</datalist></div>
+  </div>
   <div class="section-label">Idioma</div>
   <div class="grid2">
     <div class="field"><label>Idiomas que habla</label><input name="idiomas" value="${esc(n.idiomas)}" placeholder="Darija, tamazight, francés…"></div>
@@ -3976,7 +4063,7 @@ function abrirFormNino(existente, inicial = {}) {
     },
     alAceptar: dlg => {
       const f = dlg.querySelector('form');
-      for (const k of ['nombre', 'codigo', 'fechaNacimiento', 'anioNacimiento', 'edadEstimada', 'fechaLlegada', 'procedencia', 'traidoPor', 'nie', 'senas', 'pais', 'lugarNacimiento', 'ubicacion', 'movil', 'resenado', 'fechaResena', 'colegio', 'idiomas', 'nivelEspanol', 'alergias', 'medicacion', 'dieta', 'salud', 'observaciones'])
+      for (const k of ['nombre', 'codigo', 'fechaNacimiento', 'anioNacimiento', 'edadEstimada', 'fechaLlegada', 'procedencia', 'traidoPor', 'nie', 'senas', 'pais', 'lugarNacimiento', 'ubicacion', 'movil', 'resenado', 'fechaResena', 'colegio', 'decretoEdad', 'docMarruecos', 'desamparo', 'documentacion', 'estado', 'idiomas', 'nivelEspanol', 'alergias', 'medicacion', 'dieta', 'salud', 'observaciones'])
         n[k] = f.elements[k].value.trim();
       if (!n.nombre && !n.codigo) { toast('Pon un nombre o un código'); return false; }
       { const fi = f.elements.ingresoF.value, hi = f.elements.ingresoH.value; n.alta = fi ? `${fi}T${hi || '00:00'}` : ''; }
