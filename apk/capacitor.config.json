@@ -5,7 +5,8 @@
   "backgroundColor": "#f6f3ee",
   "plugins": {
     "LocalNotifications": {
-      "iconColor": "#154c4a"
+      "smallIcon": "ic_stat_cuaderno",
+      "iconColor": "#2f8f88"
     },
     "PrivacyScreen": {
       "enable": false

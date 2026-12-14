@@ -2,7 +2,7 @@
 /* Cuaderno Educadora — interfaz. Todo el estado vive en `D` y se guarda cifrado vía window.api. */
 
 // ======================= Constantes =======================
-const VERSION_APP = '1.43.1'; // igual que package.json (preparar-web.js lo comprueba)
+const VERSION_APP = '1.43.2'; // igual que package.json (preparar-web.js lo comprueba)
 const ETIQUETAS = ['Conducta', 'Escuela', 'Salud', 'Emocional', 'Familia', 'Idioma', 'Convivencia', 'Logro', 'Ocio', 'Documentación'];
 const ANIMOS = {
   1: { face: '😢', txt: 'Muy mal' },
@@ -187,6 +187,9 @@ function prepararOscuro() {
       const decl = PROPS.map(p => { const v = rl.style.getPropertyValue(p);
         // El verde oscuro de la barra lateral, usado como color de letra, pasa a verde claro
         const n = v && (p === 'color' && /var\(--teal-dark\)/.test(v) ? '#6cc3ba' : !/var\(/.test(v) && conv(p, v)); return n ? `${p}:${n}` : ''; }).filter(Boolean);
+      // Variables propias de una regla (p. ej. --tb de los turnos) con un color claro: son fondos → oscuros
+      for (let i = 0; i < rl.style.length; i++) { const p = rl.style[i];
+        if (p.startsWith('--') && !rl.selectorText.startsWith(':root') && !rl.selectorText.startsWith('html')) { const n = conv('background-color', rl.style.getPropertyValue(p)); if (n) decl.push(`${p}:${n}`); } }
       const sel = decl.length && pref(rl.selectorText);
       if (sel) css += `${sel}{${decl.join(';')}}`;
     }
@@ -510,6 +513,15 @@ function normalizar() {
   D.tomas = D.tomas.filter(x => x.fecha >= addDays(hoyISO(), -400));
   D.salidas = D.salidas.filter(x => !x.vuelta || x.fecha >= addDays(hoyISO(), -400));
   D.ajustes ||= {}; D.ajustes.bloqueoMin ??= 10;
+  // Una vez: los turnos con los horarios de prueba de antes (07–15, 15–23, 23–07) pasan a los del centro
+  if (!D.ajustes.turnosHorario2) {
+    const VIEJO = { M: ['07:00', '15:00'], T: ['15:00', '23:00'], N: ['23:00', '07:00'] };
+    const t = D.ajustes.turnos;
+    for (const k of ['M', 'T', 'N']) if (t?.[k] && t[k].ini === VIEJO[k][0] && t[k].fin === VIEJO[k][1]) t[k] = { ...CFG_TURNOS_DEF[k] };
+    for (const x of D.turnos || []) { const v = VIEJO[x.tipo];
+      if (v && x.ini === v[0] && x.fin === v[1]) { x.ini = CFG_TURNOS_DEF[x.tipo].ini; x.fin = CFG_TURNOS_DEF[x.tipo].fin; x.mod = new Date().toISOString(); } }
+    D.ajustes.turnosHorario2 = 1;
+  }
   for (const n of D.ninos) { n.contactos ||= []; n.objetivos ||= []; n.documentos ||= []; n.idiomas ||= ''; n.abandonos ||= []; }
   tomarHuellas();
   espejoAvisos();
@@ -1061,7 +1073,8 @@ function tFicha(n) {
       ${fila('Nombre', n.nombre)}
       ${fila('Fecha de nacimiento', textoNacimiento(n))}
       ${fila('Lugar de nacimiento', [n.lugarNacimiento, n.pais].filter(Boolean).join(', '))}
-      ${fila('Fecha de entrada', n.fechaLlegada && fmtNum(n.fechaLlegada) + ` (hace ${diasEntre(n.fechaLlegada, hoy)} días)`)}
+      ${fila('Fecha de entrada (a España)', n.fechaLlegada && fmtNum(n.fechaLlegada) + ` (hace ${diasEntre(n.fechaLlegada, hoy)} días)`)}
+      ${fila('Ingreso en este centro', n.alta && `${fmtNum(n.alta.slice(0, 10))} a las ${n.alta.slice(11, 16)}`)}
       ${fila('Centro de procedencia', n.procedencia)}
       ${fila('Traído por', n.traidoPor)}
       ${fila('Documentación', textoDocs(n))}
@@ -1144,7 +1157,8 @@ const TIPOS_TURNO = {
   N: { n: 'Noche', ico: '🌙', c: 't-n', horas: true }, X: { n: 'Otro horario', ico: '🕘', c: 't-x', horas: true },
   L: { n: 'Libre', ico: '🏖️', c: 't-l' }, V: { n: 'Vacaciones', ico: '✈️', c: 't-v' }, B: { n: 'Baja / permiso', ico: '🩺', c: 't-b' },
 };
-const CFG_TURNOS_DEF = { M: { ini: '07:00', fin: '15:00' }, T: { ini: '15:00', fin: '23:00' }, N: { ini: '23:00', fin: '07:00' }, X: { ini: '09:00', fin: '17:00' }, horasSemana: 38.5 };
+// Horarios del centro (dados por la educadora el 14/12/2026): mañana 07:30–15:00, tarde 15:00–22:30, noche 22:30–07:30
+const CFG_TURNOS_DEF = { M: { ini: '07:30', fin: '15:00' }, T: { ini: '15:00', fin: '22:30' }, N: { ini: '22:30', fin: '07:30' }, X: { ini: '09:00', fin: '17:00' }, horasSemana: 38.5 };
 // Objetivo de horas: el de cada semana/mes se puede cambiar a mano (D.ajustes.turnos.semanas / .meses);
 // si no, se calcula: horas semanales, menos 1/5 por cada día de vacaciones o baja de lunes a viernes.
 const esVB = f => ['V', 'B'].includes(turnoDia(f)?.tipo);
@@ -1185,10 +1199,16 @@ const fmtH = h => `${String(Math.round(h * 100) / 100).replace('.', ',')} h`;
 const lunesDe = f => { const d = new Date(f + 'T12:00:00'); return addDays(f, -((d.getDay() + 6) % 7)); };
 const horasEntre = (desde, hasta) => D.turnos.filter(t => t.fecha >= desde && t.fecha <= hasta && turnoDia(t.fecha) === t).reduce((s, t) => s + horasTurno(t), 0);
 const textoTurno = t => !t ? 'Sin apuntar' : `${TIPOS_TURNO[t.tipo]?.ico || ''} ${TIPOS_TURNO[t.tipo]?.n || t.tipo}${TIPOS_TURNO[t.tipo]?.horas ? ` ${t.ini}–${t.fin}` : ''}`;
+// Viernes, sábados, domingos y festivos pueden tener otro horario (D.ajustes.turnos.fin; vacío = como de lunes a jueves)
+const esDiaFinTurno = f => { const d = new Date(f + 'T12:00:00').getDay(); return d === 5 || d === 6 || d === 0 || (D.ajustes.festivos || []).includes(f); };
+function horarioTurno(tipo, f, c = cfgTurnos()) {
+  const x = f && esDiaFinTurno(f) && c.fin?.[tipo];
+  return x && x.ini && x.fin ? x : (c[tipo] || {});
+}
 function ponerTurno(f, tipo, extra = {}) {
   D.turnos = D.turnos.filter(t => t.fecha !== f);
   if (!tipo) return;
-  const c = cfgTurnos(), def = c[tipo] || {};
+  const def = horarioTurno(tipo, f);
   D.turnos.push({ id: `turno|${f}|${uid()}`, fecha: f, tipo, ini: TIPOS_TURNO[tipo].horas ? (extra.ini || def.ini) : '', fin: TIPOS_TURNO[tipo].horas ? (extra.fin || def.fin) : '', nota: extra.nota || '' });
 }
 const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
@@ -1253,7 +1273,7 @@ function abrirTurnoDia(f) {
         dlg.querySelector('#t-horas').textContent = con && ini.value && fin.value ? fmtH(horasTurno({ tipo, ini: ini.value, fin: fin.value })) : '—'; };
       dlg.querySelectorAll('.t-elegir [data-k]').forEach(b => b.addEventListener('click', () => {
         tipo = b.dataset.k; dlg.querySelectorAll('.t-elegir [data-k]').forEach(x => x.classList.toggle('on', x === b));
-        if (TIPOS_TURNO[tipo].horas && (tipo !== t?.tipo || !ini.value)) { ini.value = c[tipo].ini; fin.value = c[tipo].fin; }
+        if (TIPOS_TURNO[tipo].horas && (tipo !== t?.tipo || !ini.value)) { const h = horarioTurno(tipo, f, c); ini.value = h.ini; fin.value = h.fin; }
         pintar();
       }));
       ini.addEventListener('input', pintar); fin.addEventListener('input', pintar);
@@ -1274,13 +1294,34 @@ function abrirAjustesTurnos() {
   modal({
     titulo: '⚙ Horarios de los turnos', ok: 'Guardar',
     cuerpo: `<p class="muted" style="margin-top:0">Las horas que se ponen al marcar cada turno. Lo que ya tengas apuntado no cambia (cada día guarda sus horas; puedes cambiarlas tocando el día).</p>
+      <div class="section-label">De lunes a jueves</div>
       ${['M', 'T', 'N', 'X'].map(k => `<div class="row" style="align-items:flex-end"><div class="field" style="min-width:150px"><label>${TIPOS_TURNO[k].ico} ${TIPOS_TURNO[k].n}</label></div>
         <div class="field"><label>Entrada</label><input type="time" name="${k}-ini" value="${c[k].ini}"></div><div class="field"><label>Salida</label><input type="time" name="${k}-fin" value="${c[k].fin}"></div></div>`).join('')}
+      <div class="section-label" style="margin-top:14px">Viernes, sábados, domingos y festivos</div>
+      <p class="muted tiny" style="margin:0 0 6px">Si esos días el horario es otro, ponlo aquí. Vacío = igual que de lunes a jueves.</p>
+      ${['M', 'T', 'N'].map(k => `<div class="row" style="align-items:flex-end"><div class="field" style="min-width:150px"><label>${TIPOS_TURNO[k].ico} ${TIPOS_TURNO[k].n}</label></div>
+        <div class="field"><label>Entrada</label><input type="time" name="fin-${k}-ini" value="${esc(c.fin?.[k]?.ini || '')}"></div><div class="field"><label>Salida</label><input type="time" name="fin-${k}-fin" value="${esc(c.fin?.[k]?.fin || '')}"></div></div>`).join('')}
+      <div class="field"><label>Festivos (cuentan como fin de semana)</label><textarea name="festivos" rows="2" placeholder="Ej.: 25/12/2026, 01/01/2027, 06/01/2027">${esc((D.ajustes.festivos || []).map(fmtNum).join(', '))}</textarea>
+        <div class="hint">Fechas separadas por comas o en líneas. Las de Ceuta cambian cada año (Eid, Virgen de África…).</div></div>
+      <label class="check" style="margin:4px 0 12px"><input type="checkbox" name="reaplicar" checked> Cambiar también las horas de los turnos ya apuntados desde hoy, si tenían el horario de antes</label>
       <div class="field" style="max-width:260px"><label>Horas que te tocan a la semana</label><input type="number" name="hs" step="0.5" min="0" value="${c.horasSemana}"><div class="hint">En SAMU, 38,5. Con esto se calcula lo que te toca cada semana y cada mes; luego puedes cambiar a mano el de una semana o un mes concreto tocándolo.</div></div>`,
     alAceptar: dlg => {
       const v = n => dlg.querySelector(`[name="${n}"]`).value;
+      const antes = cfgTurnos(), festAntes = D.ajustes.festivos || [];
       D.ajustes.turnos = { ...(D.ajustes.turnos || {}), horasSemana: Number(String(v('hs')).replace(',', '.')) || 0 };
       for (const k of ['M', 'T', 'N', 'X']) D.ajustes.turnos[k] = { ini: v(`${k}-ini`) || CFG_TURNOS_DEF[k].ini, fin: v(`${k}-fin`) || CFG_TURNOS_DEF[k].fin };
+      D.ajustes.turnos.fin = {};
+      for (const k of ['M', 'T', 'N']) { const i = v(`fin-${k}-ini`), o = v(`fin-${k}-fin`); if (i && o) D.ajustes.turnos.fin[k] = { ini: i, fin: o }; }
+      D.ajustes.festivos = [...String(v('festivos')).matchAll(/(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{2,4})/g)]
+        .map(([, d, m, y]) => `${y.length === 2 ? '20' + y : y}-${m.padStart(2, '0')}-${d.padStart(2, '0')}`).sort();
+      // Turnos ya apuntados desde hoy que tenían el horario de antes para ese día → el nuevo
+      if (dlg.querySelector('[name=reaplicar]').checked) { const hoy = hoyISO(), festNuevo = D.ajustes.festivos; let n = 0;
+        for (const t of D.turnos) { if (t.fecha < hoy || !['M', 'T', 'N', 'X'].includes(t.tipo)) continue;
+          D.ajustes.festivos = festAntes; const viejo = horarioTurno(t.tipo, t.fecha, antes);
+          D.ajustes.festivos = festNuevo; const nuevo = horarioTurno(t.tipo, t.fecha);
+          if (t.ini === viejo.ini && t.fin === viejo.fin && (t.ini !== nuevo.ini || t.fin !== nuevo.fin)) { t.ini = nuevo.ini; t.fin = nuevo.fin; t.mod = new Date().toISOString(); n++; } }
+        D.ajustes.festivos = festNuevo;
+        if (n) setTimeout(() => toast(`Cambiadas las horas de ${n} ${n === 1 ? 'turno' : 'turnos'} ya apuntados`), 1500); }
       guardar(); render(); toast('Horarios guardados');
     },
   });
@@ -2760,14 +2801,36 @@ function cambiosParte(f, h) {
 }
 // Menores en el centro en un momento dado ('YYYY-MM-DDTHH:MM'): los que estaban ingresados (sin baja)
 // menos los que estaban en abandono. Un abandono resta hasta que vuelve o se le da de baja.
-function enCentroEn(m) {
-  const f = m.slice(0, 10);
-  const act = D.ninos.filter(n => !n.ejemplo
-    && (n.alta ? n.alta.slice(0, 16) <= m : (!n.fechaLlegada || n.fechaLlegada <= f))
-    && (!n.baja || (n.fechaBaja && n.fechaBaja > f)));
+// Desde cuándo cuenta un niño en el centro: «Ingreso en este centro» de su ficha (n.alta, fecha y hora).
+// Al crear la ficha se rellena con el momento actual, y se puede cambiar si ya estaba antes.
+// «Fecha de entrada» (n.fechaLlegada) es la llegada a España: solo se usa si no hay ingreso apuntado.
+function desdeCuandoCuenta(n) {
+  if (n.alta) return n.alta.slice(0, 16);
+  return n.fechaLlegada ? n.fechaLlegada + 'T00:00' : '';
+}
+function desgloseCentro(m) {
+  const f = m.slice(0, 10), noCuentan = [], act = [];
+  for (const n of D.ninos) {
+    if (n.ejemplo) continue;
+    if (n.baja && !(n.fechaBaja && n.fechaBaja > f)) { if (n.fechaBaja === f) noCuentan.push({ n, por: `baja el ${fmtNum(n.fechaBaja)}` }); continue; }
+    const desde = desdeCuandoCuenta(n);
+    if (desde && desde > m) { noCuentan.push({ n, por: n.alta ? `ingresa ${desde.slice(0, 10) === f ? 'a las ' + desde.slice(11, 16) : 'el ' + fmtNum(desde.slice(0, 10))} según su ficha (si ya estaba, cámbialo en su ficha → «Ingreso en este centro»)` : `fecha de entrada ${fmtNum(desde.slice(0, 10))}` }); continue; }
+    act.push(n);
+  }
   const fuera = act.filter(n => (n.abandonos || []).some(x => x.fecha && `${x.fecha}T${x.hora || '00:00'}` <= m
     && !(x.vuelta && `${x.vuelta}T${x.horaVuelta || '00:00'}` <= m)));
-  return { total: act.length, fuera: fuera.length, dentro: act.length - fuera.length };
+  return { act, fuera, noCuentan };
+}
+function enCentroEn(m) {
+  const d = desgloseCentro(m);
+  return { total: d.act.length, fuera: d.fuera.length, dentro: d.act.length - d.fuera.length };
+}
+// «¿De dónde sale este número?» para una hora del parte
+function htmlDesglose(f, h) {
+  const m = momentoHP(f, h), d = desgloseCentro(m), nom = n => esc(nombreNino(n)) + (n.ubicacion ? ` (${esc(n.ubicacion)})` : '');
+  return `<strong>${h}:</strong> ${d.act.length} ingresados − ${d.fuera.length} en abandono = <strong>${d.act.length - d.fuera.length}</strong>`
+    + (d.fuera.length ? `<br>🏃 En abandono a esa hora: ${d.fuera.map(nom).join(', ')}` : '')
+    + (d.noCuentan.length ? `<br>➖ No cuentan a esa hora: ${d.noCuentan.map(x => `${nom(x.n)}: ${esc(x.por)}`).join('; ')}` : '');
 }
 // Las horas que tocan y están vacías (o que se rellenaron solas antes) se calculan con la app:
 // ingresados − en abandono en ese momento. Las que has escrito tú no se tocan.
@@ -2834,6 +2897,7 @@ function abrirParteTeams() {
         <input type="number" inputmode="numeric" min="0" data-h="${h}" value="${esc(p.horas[h] ?? '')}" placeholder="—"></label>`).join('')}</div>
       ${actual ? `<div class="row" style="margin:8px 0 12px"><button type="button" class="btn small" id="parte-rellenar">Poner ${c.dentro} a las ${actual}</button>
         ${HORAS_PARTE.some(h => p.horas[h] !== undefined && p.horas[h] !== '') ? `<button type="button" class="btn small" id="parte-repetir">Repetir el último número</button>` : ''}</div>` : ''}
+      <details class="parte-desglose"><summary>🔍 ¿De dónde sale el número de las <span class="pd-h">${actual || '07:00'}</span>?</summary><div class="muted tiny" id="parte-desglose"></div></details>
       <div class="field" style="margin-bottom:10px"><label>Notas debajo de las <span id="parte-nota-h">${actual || '07:00'}</span> <span class="muted tiny">(toca otra hora para cambiar)</span></label>
         <textarea id="parte-nota" rows="3" style="min-height:84px" placeholder="Vacío. Escribe lo que ha pasado a esta hora, o pulsa ✨ abajo."></textarea>
         <div class="row" style="margin-top:6px;align-items:center"><button type="button" class="btn small" id="parte-eventos">✨ Poner lo que ha pasado (según la app)</button><span class="muted tiny" id="parte-eventos-info"></span></div></div>
@@ -2848,6 +2912,7 @@ function abrirParteTeams() {
       const notaEl = dlg.querySelector('#parte-nota');
       const elegir = h => {
         sel = h; dlg.querySelector('#parte-nota-h').textContent = h; notaEl.value = p.notas[h] || '';
+        dlg.querySelector('.pd-h').textContent = h; dlg.querySelector('#parte-desglose').innerHTML = htmlDesglose(f, h);
         dlg.querySelectorAll('.parte-h').forEach(l => l.classList.toggle('sel', l.querySelector('input').dataset.h === h));
         const ev = eventosParte(f, h); dlg.querySelector('#parte-eventos-info').textContent = ev.length ? ev.join(' · ') : 'La app no tiene nada apuntado en ese rato.';
         dlg.querySelector('#parte-eventos').disabled = !ev.length;
@@ -3288,7 +3353,8 @@ function vAyuda() {
       ['Nombre', 'Nombre y apellidos del ingreso.', 'Adam Atlantida'],
       ['Fecha de nacimiento', 'La de su documentación. La edad se calcula sola.', '05/09/2012'],
       ['Lugar de nacimiento', 'Ciudad y país.', 'Fez, Marruecos'],
-      ['Fecha de entrada', 'El día que entró en el centro.', '01/12/2026'],
+      ['Fecha de entrada', 'El día que llegó a España (el día del salto o de la llegada).', '01/12/2026'],
+      ['Ingreso en este centro', 'Día y hora en que entró en este centro. Al crear la ficha se pone la hora de ese momento; cámbialo si ya estaba antes. El parte de Teams lo cuenta desde ahí.', '14/12/2026 10:30'],
       ['Centro de procedencia', 'El centro de acogida donde estaba antes de venir a este (si viene de otro).', 'Centro Ejemplo'],
       ['Documentación', 'Cada documento con su caducidad. La app avisa 45 días antes de que caduque. Vacío = «Sin documentación».', 'Pasaporte · caduca 31/05/2027'],
       ['Reseñado', 'Si ya tiene hecha la reseña policial. Si está pendiente, sale un aviso en su ficha.', 'Sí (12/12/2026)'],
@@ -3551,7 +3617,8 @@ const AYUDA_NINO = {
   traidoPor: 'Quién lo trajo al centro. Ej.: Policía Nacional (CNP). Se rellena solo al pegar «traído por CNP» desde Teams.',
   lugarNacimiento: 'Ciudad o pueblo donde nació. Ej.: Fez',
   pais: 'Ej.: Marruecos',
-  fechaLlegada: 'Día en que entró en el centro. Ej.: 01/12/2026',
+  fechaLlegada: 'Día en que llegó a España (el día del salto o de la llegada). Ej.: 01/12/2026',
+  ingresoF: 'Día y hora en que entró en ESTE centro. El parte de Teams lo cuenta desde ese momento.',
   procedencia: 'Centro de acogida donde estaba antes de venir a este. Vacío si llega directamente.',
   ubicacion: 'Cama asignada: número de la litera + letra. A = arriba, B = abajo. Ej.: 54A',
   resenado: 'Si ya tiene hecha la reseña policial (registro con huellas y foto). «Pendiente» = todavía no.',
@@ -3659,8 +3726,13 @@ function formNinoHTML(n) {
     <div class="field"><label>País</label><input name="pais" value="${esc(n.pais)}" list="paises"></div>
   </div>
   <div class="grid2">
-    <div class="field"><label>Fecha de entrada</label><input type="date" name="fechaLlegada" value="${esc(n.fechaLlegada || hoyISO())}"></div>
+    <div class="field"><label>Fecha de entrada (llegada a España)</label><input type="date" name="fechaLlegada" value="${esc(n.fechaLlegada || hoyISO())}"></div>
     <div class="field"><label>Centro de procedencia</label><input name="procedencia" value="${esc(n.procedencia)}" placeholder="Si viene de otro centro de acogida"></div>
+  </div>
+  <div class="grid2">
+    <div class="field"><label>Ingreso en este centro</label><input type="date" name="ingresoF" value="${esc(D.ninos.some(x => x.id === n.id) ? (n.alta || '').slice(0, 10) : hoyISO())}"></div>
+    <div class="field"><label>Hora del ingreso</label><input type="time" name="ingresoH" value="${esc(D.ninos.some(x => x.id === n.id) ? (n.alta || '').slice(11, 16) : ahoraHM())}">
+      <small class="hint">Cuenta en el parte desde este momento. Si ya estaba en el centro antes de hacer la ficha, pon el día que llegó (o déjalo vacío).</small></div>
   </div>
   <div class="grid2">
     <div class="field"><label>Traído por</label><input name="traidoPor" value="${esc(n.traidoPor)}" list="traidos" placeholder="Policía Nacional (CNP), Guardia Civil…">
@@ -3840,6 +3912,7 @@ function abrirFormNino(existente, inicial = {}) {
       for (const k of ['nombre', 'codigo', 'fechaNacimiento', 'anioNacimiento', 'edadEstimada', 'fechaLlegada', 'procedencia', 'traidoPor', 'nie', 'senas', 'pais', 'lugarNacimiento', 'ubicacion', 'movil', 'resenado', 'fechaResena', 'colegio', 'idiomas', 'nivelEspanol', 'alergias', 'medicacion', 'dieta', 'salud', 'observaciones'])
         n[k] = f.elements[k].value.trim();
       if (!n.nombre && !n.codigo) { toast('Pon un nombre o un código'); return false; }
+      { const fi = f.elements.ingresoF.value, hi = f.elements.ingresoH.value; n.alta = fi ? `${fi}T${hi || '00:00'}` : ''; }
       n.ubicacion = n.ubicacion.toUpperCase().replace(/\s+/g, '');
       if (n.fechaNacimiento) n.anioNacimiento = ''; // con la fecha completa ya no hace falta el año suelto
       n.traidoPor = quienTrajo(n.traidoPor);
@@ -3862,7 +3935,7 @@ function abrirFormNino(existente, inicial = {}) {
       const leer = sel => [...dlg.querySelectorAll(sel + ' .li')].map(li => Object.fromEntries([...li.querySelectorAll('[data-k]')].map(i => [i.dataset.k, i.value.trim()])));
       n.contactos = leer('#contactos').filter(c => c.nombre || c.telefono);
       n.documentos = leer('#documentos');
-      if (existente) Object.assign(existente, n); else { n.alta = `${hoyISO()}T${ahoraHM()}`; D.ninos.push(n); }
+      if (existente) Object.assign(existente, n); else D.ninos.push(n);
       guardar(); toast(existente ? 'Ficha actualizada' : 'Ficha creada');
       irANino(n.id, existente ? S.tab : 'ficha');
       if (!existente) setTimeout(() => abrirMensajeTeams(n, true), 50);
