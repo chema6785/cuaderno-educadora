@@ -1,9 +1,9 @@
 // Guarda los archivos de la app en el móvil para que funcione sin internet.
 // Los DATOS no pasan por aquí: están cifrados en IndexedDB y nunca salen del dispositivo.
-const VERSION = 'cuaderno-1.41.0-1797190724373';
+const VERSION = 'cuaderno-1.41.1-1797229761042';
 // Los pictogramas (ARASAAC) también se guardan, para usarlos sin internet
 importScripts('pictos.js');
-const ARCHIVOS = ['./', 'index.html', 'styles.css', 'app.js', 'pictos.js', 'storage-web.js', 'nativo.js', 'manifest.webmanifest',
+const ARCHIVOS = ['./', 'index.html', 'styles.css', 'app.js', 'pictos.js', 'storage-web.js', 'nativo.js', 'manifest.webmanifest', 'fonts/roboto.woff2',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/maskable-512.png', ...PICTOS.map(p => `pictos/${p.id}.png`)];
 
 self.addEventListener('install', e => {

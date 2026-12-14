@@ -43,7 +43,8 @@ jobs:
               <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
               <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
               <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
-              <uses-permission android:name="android.permission.WAKE_LOCK" />'''
+              <uses-permission android:name="android.permission.WAKE_LOCK" />
+              <uses-permission android:name="android.permission.USE_BIOMETRIC" />'''
           s=s.replace('<uses-permission android:name="android.permission.INTERNET" />', perms, 1)
           # Datos de menores: que Android no haga copias automáticas de la app en la nube de Google
           s=s.replace('android:allowBackup="true"', 'android:allowBackup="false"')

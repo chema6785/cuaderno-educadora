@@ -1,3 +1,5 @@
+/* Letra propia (Roboto, licencia OFL): así en el móvil no se usa la letra decorativa que tenga puesta el sistema */
+@font-face { font-family: "Roboto App"; src: url("fonts/roboto.woff2") format("woff2"); font-weight: 100 900; font-style: normal; font-display: swap; }
 :root {
   --bg: #f6f3ee;
   --paper: #fffdf9;
@@ -19,13 +21,13 @@
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; }
 body {
-  font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  font-family: "Segoe UI Variable Text", "Segoe UI", "Roboto App", Roboto, Arial, sans-serif;
   font-size: 14.5px;
   color: var(--ink);
   background: var(--bg);
   -webkit-font-smoothing: antialiased;
 }
-h1, h2, h3 { font-family: "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif; margin: 0; letter-spacing: -.01em; }
+h1, h2, h3 { font-family: "Segoe UI Variable Display", "Segoe UI", "Roboto App", Roboto, Arial, sans-serif; margin: 0; letter-spacing: -.01em; }
 h1 { font-size: 26px; font-weight: 650; }
 h2 { font-size: 18px; font-weight: 650; }
 h3 { font-size: 15px; font-weight: 650; }
@@ -725,3 +727,39 @@ body:has(#aviso-version) .view { padding-bottom: 120px; }
 .movil-quien .muted { font-size: 12px; }
 .movil-est { font-size: 12px; color: var(--teal-dark); white-space: nowrap; }
 @media (max-width: 720px) { .movil-fila { grid-template-columns: auto 1fr; } .movil-quien, .movil-est { grid-column: 2; } }
+
+/* ---------- Lectura cómoda en el móvil: letra algo mayor y más aire entre líneas y bloques ---------- */
+@media (max-width: 640px) {
+  body { font-size: 16px; line-height: 1.5; }
+  p { line-height: 1.5; }
+  h1 { line-height: 1.2; }
+  h2 { font-size: 19px; line-height: 1.3; }
+  h3 { font-size: 16.5px; line-height: 1.3; }
+  .tiny { font-size: 13.5px; line-height: 1.45; }
+  label { font-size: 14px; margin-bottom: 6px; }
+  .hint { font-size: 13.5px; line-height: 1.45; margin-top: 6px; }
+  .field { margin-bottom: 18px; }
+  .error, .warning { font-size: 14.5px; }
+  .empty { font-size: 15.5px; }
+  .btn { padding: 10px 14px; }
+  .btn.small { font-size: 14.5px; padding: 8px 12px; }
+  .chip { font-size: 13.5px; padding: 4px 11px; }
+  .row { gap: 10px 12px; }
+  .card { padding: 18px 16px; }
+  .card + .card { margin-top: 18px; }
+  .card-title { margin-bottom: 14px; flex-wrap: wrap; row-gap: 8px; }
+  .stats { gap: 12px; }
+  .stat span { font-size: 14px; line-height: 1.35; display: block; margin-top: 2px; }
+  .dash, .dash-col { gap: 18px; }
+  .rem { padding: 13px 0; }
+  .rem .who { font-size: 14px; margin-top: 2px; }
+  .seg { flex-wrap: wrap; row-gap: 4px; }
+  .seg button { font-size: 14px; padding: 8px 12px; }
+  .modal-body { line-height: 1.5; }
+  .modal-body p { margin: 0 0 12px; }
+  .ayuda-body { line-height: 1.6; }
+  .ayuda-body li { margin-bottom: 6px; }
+  .rec-tile .rec-nom { font-size: 12.5px; }
+  .rec-tile .rec-movil { font-size: 12px; }
+  .note-text { line-height: 1.6; }
+}

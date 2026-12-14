@@ -89,6 +89,39 @@
   // ---------- Barra de arriba del color de la app ----------
   try { P.StatusBar.setBackgroundColor({ color: '#154c4a' }); P.StatusBar.setStyle({ style: 'DARK' }); } catch (_) {}
 
+  // ---------- Huella con el lector de Android ----------
+  // En la app de Android no existe la «llave de acceso» del navegador. Aquí la contraseña se guarda
+  // cifrada en el almacén seguro de Android (Keystore), solo para esta app, y para usarla se pide la huella.
+  const BIO = P.NativeBiometric, SRV = 'es.cuadernoeducadora.app';
+  const pedirHuella = titulo => BIO.verifyIdentity({ title: titulo, subtitle: 'Cuaderno Educadora', negativeButtonText: 'Usar contraseña', maxAttempts: 5 });
+  if (BIO && window.api) {
+    window.api.huella = {
+      apk: true,
+      disponible: async () => { try { return !!(await BIO.isAvailable()).isAvailable; } catch (_) { return false; } },
+      activa: async () => localStorage.getItem('huella-apk') === '1',
+      activar: async pw => {
+        if (!(await window.api.comprobarPw(pw))) return { ok: false, error: 'La contraseña no es correcta.' };
+        try { await pedirHuella('Activar la huella'); } catch (_) { return { ok: false, error: 'Cancelado o huella no reconocida.' }; }
+        try { await BIO.setCredentials({ username: 'cuaderno', password: pw, server: SRV }); }
+        catch (e) { return { ok: false, error: 'No se pudo guardar (' + (e.message || e) + ').' }; }
+        localStorage.setItem('huella-apk', '1');
+        return { ok: true };
+      },
+      desbloquear: async () => {
+        try { await pedirHuella('Abrir el cuaderno'); return (await BIO.getCredentials({ server: SRV })).password || null; }
+        catch (_) { return null; }
+      },
+      desactivar: async () => { try { await BIO.deleteCredentials({ server: SRV }); } catch (_) {} localStorage.removeItem('huella-apk'); },
+    };
+    // Al cambiar la contraseña, la guardada para la huella deja de valer
+    const cambiar = window.api.changePassword;
+    window.api.changePassword = async (...a) => {
+      const r = await cambiar(...a);
+      if (r.ok && localStorage.getItem('huella-apk') === '1') { await window.api.huella.desactivar(); r.huellaDesactivada = true; }
+      return r;
+    };
+  }
+
   // ---------- ¿Hay una APK nueva? (mira la versión publicada en la web) ----------
   const num = v => String(v).split('.').map(Number);
   const mayor = (a, b) => { const x = num(a), y = num(b); for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); return false; };

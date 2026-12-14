@@ -2,7 +2,7 @@
 /* Cuaderno Educadora — interfaz. Todo el estado vive en `D` y se guarda cifrado vía window.api. */
 
 // ======================= Constantes =======================
-const VERSION_APP = '1.41.0'; // igual que package.json (preparar-web.js lo comprueba)
+const VERSION_APP = '1.41.1'; // igual que package.json (preparar-web.js lo comprueba)
 const ETIQUETAS = ['Conducta', 'Escuela', 'Salud', 'Emocional', 'Familia', 'Idioma', 'Convivencia', 'Logro', 'Ocio', 'Documentación'];
 const ANIMOS = {
   1: { face: '😢', txt: 'Muy mal' },
@@ -3201,7 +3201,7 @@ async function pintarHuella() {
   const el = $('#huella-estado'); if (!el) return;
   const h = window.api.huella;
   if (!(await h.disponible())) {
-    el.innerHTML = 'Este dispositivo no tiene huella ni desbloqueo biométrico disponible para el navegador.';
+    el.innerHTML = h.apk ? 'Este móvil no tiene huella configurada. Añádela en Ajustes del móvil → Seguridad → Huella y vuelve aquí.' : 'Este dispositivo no tiene huella ni desbloqueo biométrico disponible para el navegador.';
   } else if (await h.activa()) {
     el.innerHTML = `<p style="margin:0 0 8px">✅ Activado: puedes entrar con tu huella. La contraseña sigue valiendo.</p><button class="btn" data-action="huellaOff">Desactivar huella</button>`;
   } else {

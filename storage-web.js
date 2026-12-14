@@ -249,6 +249,8 @@
     esWeb: true,
     huella,
     drive,
+    // ¿Es esta la contraseña del cuaderno? (la usa la huella de la APK)
+    comprobarPw: async pw => { try { await descifrar(await get('datos'), pw); return true; } catch (_) { return false; } },
     exists: async () => !!(await get('datos')),
     create: async pw => {
       if (await get('datos')) throw new Error('Ya existe un cuaderno');
