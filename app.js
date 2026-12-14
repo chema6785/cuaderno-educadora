@@ -2,7 +2,7 @@
 /* Cuaderno Educadora — interfaz. Todo el estado vive en `D` y se guarda cifrado vía window.api. */
 
 // ======================= Constantes =======================
-const VERSION_APP = '1.41.2'; // igual que package.json (preparar-web.js lo comprueba)
+const VERSION_APP = '1.43.0'; // igual que package.json (preparar-web.js lo comprueba)
 const ETIQUETAS = ['Conducta', 'Escuela', 'Salud', 'Emocional', 'Familia', 'Idioma', 'Convivencia', 'Logro', 'Ocio', 'Documentación'];
 const ANIMOS = {
   1: { face: '😢', txt: 'Muy mal' },
@@ -565,7 +565,6 @@ function vInicio() {
     <div class="row">
       <button class="btn primary" data-action="nuevoNino">+ Crear la primera ficha</button>
       <button class="btn" data-action="pegarTeams">📋 Pegar desde Teams</button>
-      <button class="btn" data-action="ejemplo">👀 Ver un niño de ejemplo</button>
       <button class="btn" data-nav="ayuda">? Ayuda</button>
     </div>
   </div>` : ''}
@@ -622,7 +621,7 @@ function vNinos() {
   return `
   <div class="view-head">
     <h1>Niños</h1>
-    <div class="actions"><button class="btn" data-action="listaMoviles">📱 Móviles</button><button class="btn" data-action="pegarTeams">📋 Pegar desde Teams</button><button class="btn primary" data-action="nuevoNino">+ Nuevo niño</button></div>
+    <div class="actions"><button class="btn" data-action="compararWord">📄 Comparar con Word</button><button class="btn" data-action="listaMoviles">📱 Móviles</button><button class="btn" data-action="pegarTeams">📋 Pegar desde Teams</button><button class="btn primary" data-action="nuevoNino">+ Nuevo niño</button></div>
   </div>
   ${(cc => cc ? `<div class="camas-barra">
     <div class="camas-txt">🛏 <strong>${cc.libres.length} camas libres</strong> · ${cc.ocupadas} ocupadas de ${cc.total}${cc.sinCama.length ? ` · <span style="color:var(--coral)">${cc.sinCama.length} sin cama</span>` : ''}</div>
@@ -1644,6 +1643,132 @@ function tileRec(n, f, k) {
   return `<button class="rec-tile ${hora ? 'on' : ''} ${foto ? 'con-foto' : ''}" data-action="recToggle" data-id="${n.id}" data-busca="${esc(sinTildes([n.movil, nombreNino(n), n.ubicacion].join(' ')).toLowerCase())}" title="${esc(nombreNino(n))}">${foto}
     <b>${esc(n.ubicacion || iniciales(n))}</b><span class="rec-nom">${abandonoAbierto(n) ? '🏃 ' : salidaAbierta(n) ? '🚶 ' : ''}${esc(nombreNino(n))}</span>${esRecMovil(k) ? `<span class="rec-movil">📱 ${n.movil ? esc(n.movil) : 'sin modelo'}</span>` : ''}<span class="rec-hora">${extra || (abandonoAbierto(n) ? '<span class="rec-alerta">abandono</span>' : salidaAbierta(n) ? `<span class="rec-salida">${esc(salidaAbierta(n).motivo || 'salida')}</span>` : '')}</span></button>`;
 }
+// ======================= Comparar con el Word del parte (Control diario) =======================
+// El .docx se abre y se lee AQUÍ, en el aparato: no se envía a ningún sitio.
+async function leerZip(buf, nombre) {
+  const v = new DataView(buf), u8 = new Uint8Array(buf);
+  let e = -1;
+  for (let i = buf.byteLength - 22; i >= Math.max(0, buf.byteLength - 70000); i--) if (v.getUint32(i, true) === 0x06054b50) { e = i; break; }
+  if (e < 0) throw new Error('No parece un archivo de Word (.docx).');
+  const total = v.getUint16(e + 10, true); let p = v.getUint32(e + 16, true);
+  for (let k = 0; k < total; k++) {
+    const metodo = v.getUint16(p + 10, true), tam = v.getUint32(p + 20, true), ln = v.getUint16(p + 28, true), lx = v.getUint16(p + 30, true), lc = v.getUint16(p + 32, true), off = v.getUint32(p + 42, true);
+    if (new TextDecoder().decode(u8.subarray(p + 46, p + 46 + ln)) === nombre) {
+      const ini = off + 30 + v.getUint16(off + 26, true) + v.getUint16(off + 28, true), datos = u8.subarray(ini, ini + tam);
+      if (metodo === 0) return new TextDecoder().decode(datos);
+      return await new Response(new Blob([datos]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).text();
+    }
+    p += 46 + ln + lx + lc;
+  }
+  throw new Error('No parece un documento de Word (.docx). Si es un .doc antiguo, ábrelo en Word y guárdalo como .docx.');
+}
+const normCama = c => String(c || '').toUpperCase().replace(/[\s-]+/g, '');
+const normNombre = t => sinTildes(t).replace(/[^a-z\s]/g, ' ').replace(/\s+/g, ' ').trim();
+const normMovil = t => sinMovil({ movil: t }) ? 'no tiene' : sinTildes(t).replace(/\s+/g, ' ').trim();
+function parecido(a, b) { // 0 a 1, según las letras que hay que cambiar
+  a = a.replace(/\s/g, ''); b = b.replace(/\s/g, ''); if (!a || !b) return 0;
+  const d = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) { let prev = d[0]; d[0] = i;
+    for (let j = 1; j <= b.length; j++) { const t = d[j]; d[j] = Math.min(d[j] + 1, d[j - 1] + 1, prev + (a[i - 1] === b[j - 1] ? 0 : 1)); prev = t; } }
+  return 1 - d[b.length] / Math.max(a.length, b.length);
+}
+// Filas con cama («13-B»), nombre y móvil; las tablas que van después de «SECCIÓN n» dan los módulos
+async function leerWordParte(file) {
+  const xml = await leerZip(await file.arrayBuffer(), 'word/document.xml');
+  const doc = new DOMParser().parseFromString(xml, 'application/xml');
+  const txt = el => [...el.getElementsByTagName('w:t')].map(t => t.textContent).join('').trim();
+  const body = doc.getElementsByTagName('w:body')[0];
+  const filas = [], secciones = []; let seccion = '';
+  for (const el of body ? body.children : []) {
+    if (el.tagName === 'w:p') { const t = txt(el); if (/^(secci[oó]n|m[oó]dulo)\s*\d+/i.test(t)) seccion = t[0].toUpperCase() + t.slice(1).toLowerCase(); continue; }
+    if (el.tagName !== 'w:tbl') continue;
+    const nums = [];
+    for (const tr of el.getElementsByTagName('w:tr')) {
+      const c = [...tr.getElementsByTagName('w:tc')].map(txt);
+      if (c.length < 2 || !/^\d{1,3}\s*-?\s*[A-Z]$/i.test(c[0])) continue;
+      filas.push({ cama: normCama(c[0]), camaTxt: c[0], nombre: c[1], movil: c[2] || '', seccion });
+      nums.push(parseInt(c[0], 10));
+    }
+    if (nums.length && seccion) secciones.push({ nombre: seccion, desde: Math.min(...nums), hasta: Math.max(...nums) });
+  }
+  return { filas, secciones };
+}
+// Lista de diferencias entre el Word y la app. Cada una trae si va marcada y qué hacer al aplicarla.
+function diferenciasWord(w) {
+  const act = D.ninos.filter(n => !n.baja && !n.ejemplo), usados = new Set(), pares = [];
+  const conNombre = w.filas.filter(f => f.nombre), sinPar = [];
+  for (const f of conNombre) {
+    const k = normNombre(f.nombre).replace(/ /g, '');
+    const n = act.find(x => !usados.has(x.id) && normNombre(x.nombre).replace(/ /g, '') === k);
+    if (n) { usados.add(n.id); pares.push([f, n]); } else sinPar.push(f);
+  }
+  const nuevos = [];
+  for (const f of sinPar) { // nombre escrito distinto: el más parecido (un poco más si está en la misma cama)
+    let mejor = null, pm = 0;
+    for (const x of act) { if (usados.has(x.id)) continue;
+      const sc = parecido(normNombre(f.nombre), normNombre(x.nombre)) + (normCama(x.ubicacion) === f.cama ? 0.15 : 0);
+      if (sc > pm) { pm = sc; mejor = x; } }
+    if (mejor && pm >= 0.8) { usados.add(mejor.id); pares.push([f, mejor]); } else nuevos.push(f);
+  }
+  const dif = [];
+  for (const [f, n] of pares.sort((a, b) => parseInt(a[0].cama, 10) - parseInt(b[0].cama, 10) || a[0].cama.localeCompare(b[0].cama))) {
+    if (normNombre(f.nombre) !== normNombre(n.nombre)) dif.push({ g: 'cambios', n, campo: 'Nombre', app: n.nombre, word: f.nombre, on: false, hacer: () => { n.nombre = f.nombre; } });
+    if (normCama(n.ubicacion) !== f.cama) dif.push({ g: 'cambios', n, campo: 'Cama', app: n.ubicacion || '(sin cama)', word: f.camaTxt, on: true, hacer: () => { n.ubicacion = f.cama; } });
+    if (f.movil && normMovil(f.movil) !== normMovil(n.movil)) dif.push({ g: 'cambios', n, campo: 'Móvil', app: n.movil || '(vacío)', word: f.movil, on: true, hacer: () => { n.movil = f.movil; } });
+  }
+  for (const f of nuevos) dif.push({ g: 'nuevos', campo: 'Crear ficha', word: `${f.nombre} · ${f.camaTxt}${f.movil ? ' · ' + f.movil : ''}`, on: false,
+    hacer: () => { D.ninos.push({ id: uid(), nombre: f.nombre, ubicacion: f.cama, movil: f.movil, contactos: [], documentos: [], objetivos: [] }); } });
+  const noEsta = act.filter(n => !usados.has(n.id));
+  // Módulos (secciones del Word) y número de literas
+  const secs = w.secciones;
+  const modsTxt = l => l.map(m => `${m.nombre} ${m.desde}–${m.hasta}`).join(' · ');
+  if (secs.length && modsTxt(secs) !== modsTxt(modulos())) dif.push({ g: 'ajustes', campo: 'Módulos', app: modulos().length ? modsTxt(modulos()) : '(sin módulos)', word: modsTxt(secs), on: !modulos().length,
+    hacer: () => { D.ajustes.modulos = secs.map(m => ({ nombre: m.nombre, desde: m.desde, hasta: m.hasta })); } });
+  const maxL = Math.max(0, ...w.filas.map(f => parseInt(f.cama, 10)));
+  if (maxL && Number(D.ajustes.literas) !== maxL) dif.push({ g: 'ajustes', campo: 'Número de literas', app: D.ajustes.literas || '(sin poner)', word: maxL, on: !D.ajustes.literas, hacer: () => { D.ajustes.literas = maxL; } });
+  return { dif, noEsta, pares: pares.length, filas: conNombre.length, libres: w.filas.length - conNombre.length };
+}
+function abrirCompararWord() {
+  let res = null;
+  modal({
+    titulo: '📄 Comparar con el Word del parte', ok: 'Aplicar lo marcado',
+    cuerpo: `<p class="muted" style="margin-top:0">Elige el Word del control diario (camas, nombres y móviles). Se lee <strong>aquí, en este aparato</strong>: no se envía a ningún sitio. Luego te enseña lo que no cuadra con la app y eliges qué cambiar.</p>
+      <input type="file" id="cw-file" accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document">
+      <div id="cw-res" style="margin-top:12px"></div>`,
+    alAbrir: dlg => {
+      const cont = dlg.querySelector('#cw-res');
+      dlg.querySelector('#cw-file').addEventListener('change', async e => {
+        const file = e.target.files[0]; if (!file) return;
+        cont.innerHTML = '<p class="muted">Leyendo…</p>';
+        try {
+          const w = await leerWordParte(file);
+          if (!w.filas.length) { cont.innerHTML = '<p class="error">No he encontrado filas con cama («13-B») y nombre en ese Word.</p>'; res = null; return; }
+          res = diferenciasWord(w);
+          const fila = (d, i) => `<label class="cw-dif"><input type="checkbox" data-i="${i}" ${d.on ? 'checked' : ''}>
+            <span><strong>${d.n ? esc(nombreNino(d.n)) + ' — ' : ''}${esc(d.campo)}</strong>${d.app !== undefined ? `<span class="cw-app">App: ${esc(String(d.app))}</span>` : ''}<span class="cw-word">Word: ${esc(String(d.word))}</span></span></label>`;
+          const grupo = (g, t, nota) => { const l = res.dif.map((d, i) => [d, i]).filter(([d]) => d.g === g); return l.length ? `<h3 class="cw-h">${t} (${l.length})</h3>${nota ? `<p class="muted tiny" style="margin:0 0 6px">${nota}</p>` : ''}${l.map(([d, i]) => fila(d, i)).join('')}` : ''; };
+          cont.innerHTML = `<div class="parte-info">En el Word: <strong>${res.filas}</strong> niños (${res.libres} camas vacías) · encontrados en la app: <strong>${res.pares}</strong></div>
+            ${res.dif.length ? '' : '<p style="color:var(--teal)">✅ Todo cuadra con la app.</p>'}
+            ${grupo('cambios', 'Datos distintos', 'Marcado = se cambia por lo del Word. Los nombres vienen sin marcar: puede que el Word los escriba de otra forma.')}
+            ${grupo('nuevos', 'Están en el Word y no en la app', 'Si los marcas se crea una ficha con nombre, cama y móvil.')}
+            ${grupo('ajustes', 'Ajustes del centro')}
+            ${res.noEsta.length ? `<h3 class="cw-h">Están en la app y no en el Word (${res.noEsta.length})</h3><p class="muted tiny" style="margin:0 0 6px">No se cambia nada. Mira si se han ido y hay que darles de baja, o si faltan en el Word.</p>
+              <p>${res.noEsta.map(n => `<span class="chip">${esc(nombreNino(n))}${n.ubicacion ? ' · ' + esc(n.ubicacion) : ''}</span>`).join(' ')}</p>` : ''}`;
+        } catch (err) { res = null; cont.innerHTML = `<p class="error">${esc(err.message || 'No se ha podido leer el archivo.')}</p>`; }
+      });
+    },
+    alAceptar: dlg => {
+      if (!res) { toast('Elige primero el Word'); return false; }
+      const marcados = [...dlg.querySelectorAll('.cw-dif input:checked')].map(c => res.dif[c.dataset.i]);
+      if (!marcados.length) { toast('No has marcado nada'); return false; }
+      for (const d of marcados) { d.hacer(); if (d.n) d.n.mod = new Date().toISOString(); }
+      const camas = new Map(); for (const n of D.ninos.filter(x => !x.baja && x.ubicacion)) { const k = normCama(n.ubicacion); camas.set(k, (camas.get(k) || 0) + 1); }
+      const repetidas = [...camas].filter(([, c]) => c > 1).map(([k]) => k);
+      guardar(); render();
+      toast(`${marcados.length} ${marcados.length === 1 ? 'cambio hecho' : 'cambios hechos'}${repetidas.length ? ' · ⚠ camas repetidas: ' + repetidas.join(', ') : ''}`);
+    },
+  });
+}
 // ---- Lista de móviles: de quién es cada móvil (para entregarlos y recogerlos) ----
 const sinMovil = n => !n.movil || /no tiene|sin movil|ninguno/.test(sinTildes(n.movil));
 function htmlListaMoviles(f, k, q = '') {
@@ -2255,18 +2380,29 @@ function tarjetaAbandonos(n) {
   </div>`;
 }
 // Tarjeta en Inicio: quién está fuera ahora
+const diasBajaAb = () => Number(D.ajustes.diasBajaAb) || 3;
 function tarjetaFuera() {
   const fuera = ninosFuera(); if (!fuera.length) return '';
   const sinPol = fuera.filter(n => !abandonoAbierto(n).policia).length;
   const largos = fuera.filter(n => horasFuera(abandonoAbierto(n)) >= 24).length;
-  const avisos = [sinPol && `👮 ${sinPol === 1 ? '1 sin avisar a la Policía' : sinPol + ' sin avisar a la Policía'}`, largos && `⏰ ${largos === 1 ? '1 lleva' : largos + ' llevan'} más de 24 h fuera: comunícalo a coordinación`].filter(Boolean);
+  const diasB = diasBajaAb(), paraBaja = fuera.filter(n => horasFuera(abandonoAbierto(n)) >= diasB * 24).length;
+  const avisos = [sinPol && `👮 ${sinPol === 1 ? '1 sin avisar a la Policía' : sinPol + ' sin avisar a la Policía'}`, largos && `⏰ ${largos === 1 ? '1 lleva' : largos + ' llevan'} más de 24 h fuera: comunícalo a coordinación`,
+    paraBaja && `📋 ${paraBaja === 1 ? '1 lleva' : paraBaja + ' llevan'} ${diasB} días o más: si ya no va a volver, dale de baja (pulsa «Dar de baja»). Mientras no vuelva ni tenga baja, resta en el parte.`].filter(Boolean);
   return `<div class="card ab-inicio"><div class="card-title"><h2>🏃 Abandonos: no han vuelto (${fuera.length})</h2></div>
     ${avisos.map(t => `<div class="ab-aviso">⚠ ${t}</div>`).join('')}
     ${fuera.map(n => { const a = abandonoAbierto(n); return `<div class="rem">${avatar(n, 'sm')}<div class="what" data-action="abrirNino" data-id="${n.id}" style="cursor:pointer">${esc(nombreNino(n))}${n.ubicacion ? ` <span class="muted">· ${esc(n.ubicacion)}</span>` : ''}
       <div class="who">Desde ${esc(cuandoAb(a))} · <span ${horasFuera(a) >= 24 ? 'style="color:var(--coral);font-weight:600"' : ''}>${tiempoFuera(a)}</span>${a.policia ? ' · 👮 avisada' : ' · <span style="color:var(--coral)">Policía sin avisar</span>'}</div></div>
       ${a.policia ? '' : `<button class="btn small" data-action="abPolicia" data-id="${n.id}" title="Apuntar que ya se ha avisado a la Policía">👮 Avisada</button>`}
+      ${horasFuera(a) >= diasB * 24 ? `<button class="btn small danger" data-action="bajaNino" data-id="${n.id}" data-motivo="Abandono: no ha vuelto (desde el ${esc(fmtNum(a.fecha))})" title="Lleva ${Math.floor(horasFuera(a) / 24)} días fuera">Dar de baja</button>` : ''}
       <button class="btn small primary" data-action="abVuelto" data-id="${n.id}">✓ Ha vuelto</button></div>`; }).join('')}
+    <p class="muted tiny" style="margin:8px 0 0">«Dar de baja» sale a partir de ${diasB} días fuera. <a href="#" data-action="diasBajaAb">Cambiar</a></p>
   </div>`;
+}
+function htmlSalidasInforme(n, op) {
+  const l = salidasDe(n).filter(x => x.fecha <= op.hasta && (!x.vuelta || x.vuelta >= op.desde));
+  if (!l.length) return '';
+  const vuelta = x => x.vuelta ? `Vuelta: ${fmtNum(x.vuelta)}${x.horaVuelta ? ' a las ' + x.horaVuelta : ''}` : 'Sin vuelta apuntada';
+  return `<h2>Salidas</h2><table>${l.map(x => `<tr><th>${esc(fmtNum(x.fecha))}${x.hora ? ' a las ' + esc(x.hora) : ''}</th><td>${esc(x.motivo || 'Salida')}${x.con ? ` · con ${esc(x.con)}` : ''}<br>${esc(vuelta(x))}</td></tr>`).join('')}</table>`;
 }
 function htmlAbandonosInforme(n, op) {
   const l = abandonosDe(n).filter(a => a.fecha <= op.hasta && (!a.vuelta || a.vuelta >= op.desde));
@@ -2495,6 +2631,13 @@ function autoRellenarParte(p, f, actual) {
   if (hechas.length) { p.mod = new Date().toISOString(); guardar(); }
   return hechas;
 }
+// El último número del parte escrito a mano (hoy o ayer), para compararlo con lo que calcula la app
+function ultimoManualParte(f) {
+  for (const dia of [f, addDays(f, -1)]) { const p = parteDe(dia); if (!p) continue;
+    for (const h of [...HORAS_PARTE].reverse()) { const v = p.horas[h];
+      if (v !== undefined && v !== '' && !p.auto?.[h] && !isNaN(Number(v))) return { f: dia, h, v: Number(v) }; } }
+  return null;
+}
 function cuentaCentro() {
   const act = D.ninos.filter(n => !n.baja && !n.ejemplo);
   const ab = act.filter(n => abandonoAbierto(n));
@@ -2523,6 +2666,9 @@ function abrirParteTeams() {
     titulo: '📋 Parte de recuento para Teams', ok: '📋 Copiar texto',
     cuerpo: `<p class="muted" style="margin-top:0">Apunta cuántos menores hay en cada hora; se queda guardado y vas completándolo durante el día. Al abrirlo, la hora que toca se rellena sola con el número anterior y los cambios que tengas apuntados (ingresos, abandonos, reingresos). Los abandonos salen solos de la app.</p>
       <div class="parte-info">En la app ahora: <strong>${c.dentro + c.ab.length}</strong> ingresados − <strong>${c.ab.length}</strong> en abandono = <strong>${c.dentro}</strong> en el centro${c.salida ? ` (de ellos ${c.salida} de salida)` : ''}</div>
+      ${(() => { const m = ultimoManualParte(f); if (!m) return '';
+        const calc = enCentroEn(momentoHP(m.f, m.h)).dentro; if (calc === m.v) return '';
+        return `<div class="ab-aviso">⚠ ${m.f === f ? '' : 'Ayer '}a las ${m.h} pusiste <strong>${m.v}</strong> y la app calcula <strong>${calc}</strong> para esa hora. ${calc < m.v ? 'Puede que falten fichas de niños en la app.' : 'Puede que falten abandonos por apuntar o bajas por registrar.'} Mientras no cuadre, revisa los números que se rellenan solos.</div>`; })()}
       ${auto.length ? `<div class="parte-auto">✨ Rellenado solo: ${auto.map(x => `<strong>${x.h}</strong> → ${x.v}${txtCambio(x) ? ` (${txtCambio(x)})` : ''}`).join(' · ')}. Son los ingresados menos los que están en abandono a esa hora. Si no cuadra con el recuento, cámbialo.</div>` : ''}
       <div class="parte-horas">${HORAS_PARTE.map(h => `<label class="parte-h ${h === actual ? 'ahora' : ''} ${auto.some(x => x.h === h) ? 'auto' : ''}"><span>${h}${h === actual ? ' · ahora' : ''}</span>
         <input type="number" inputmode="numeric" min="0" data-h="${h}" value="${esc(p.horas[h] ?? '')}" placeholder="—"></label>`).join('')}</div>
@@ -3075,6 +3221,8 @@ function vAyuda() {
       <li>Guarda una <strong>copia</strong> a menudo (Ajustes → «Guardar copia»), sobre todo en el móvil: si se borran los datos de Chrome, se pierde lo que hay en él.</li>
       <li>Para pasar datos entre el ordenador y el móvil: «Guardar copia» en uno → pasa el archivo → «Abrir una copia…» → <strong>Combinar</strong> en el otro.</li></ul>`)}
   ${window.api.esWeb && !window.nativo ? s('🔄 Actualizar la app (web)', `<p>Cuando se publica una versión nueva, abajo sale <strong>«🆕 Hay una versión nueva · 🔄 Actualizar»</strong>. Púlsalo: se recarga la app y pides la contraseña otra vez. Tus datos no se tocan. También puedes hacerlo a mano en <strong>Ajustes</strong>, abajo del todo: «🔄 Buscar actualización y recargar».</p>`) : ''}
+  ${s('🏃 Abandonos que no vuelven', `<p>En Inicio, la tarjeta de abandonos avisa de la Policía y de los que llevan más de 24 h. A partir de <strong>3 días</strong> fuera (lo puedes cambiar con «Cambiar») sale el botón <strong>«Dar de baja»</strong>: si ya no va a volver, dale de baja y deja de contar en el parte de Teams.</p>`)}
+  ${s('📄 Comparar con el Word del parte', `<ol><li>En <strong>Niños</strong>, pulsa <strong>«📄 Comparar con Word»</strong> y elige el Word del control diario (el de las secciones, con cama, nombre y móvil).</li><li>El Word se lee <strong>en el propio aparato</strong>: no se envía a ningún sitio.</li><li>Te enseña lo que no cuadra: <strong>camas, móviles y nombres</strong> distintos, niños que están en el Word y no en la app (y al revés), y las <strong>secciones</strong> como módulos.</li><li>Marca lo que quieras cambiar y pulsa <strong>«Aplicar lo marcado»</strong>. Los nombres vienen sin marcar, por si el Word los escribe de otra forma. Si al final dos niños quedan en la misma cama, te avisa.</li></ol>`)}
   ${s('📋 Parte de recuento para Teams', `<ol><li>En Inicio, <strong>«📋 Parte Teams»</strong>.</li><li>Al abrirlo, <strong>la hora que toca se rellena sola</strong>: los niños ingresados en la app <strong>menos los que están en abandono</strong> a esa hora (p. ej. 115 − 5 = 110). Un abandono resta hasta que vuelve o se le da de baja. Los ingresos, abandonos y reingresos de ese rato se ponen debajo. Las horas vacías también se rellenan, y las que se rellenaron solas se recalculan si apuntas algo tarde; las que escribes tú no se tocan. Si no cuadra con el recuento, cambia el número.</li><li>Los <strong>abandonos</strong> sin vuelta salen solos, con el día y la hora en que se fueron.</li><li>Debajo de cada hora puedes poner notas (🟣 ingresos, 🔴 abandonos, 🟢 reingresos). <strong>«✨ Poner lo que ha pasado»</strong> las escribe sola con lo que tienes apuntado en la app entre la hora anterior y esa.</li><li><strong>«Copiar texto»</strong> y pégalo en Teams (en el móvil, «Compartir» → Teams).</li></ol><p class="muted">Los números se quedan guardados: en la siguiente hora abres el parte y solo añades el nuevo. El parte va de 07:00 a 05:00 del día siguiente. El nombre del centro sale de Ajustes.</p><p><strong>Aviso a las horas del parte:</strong> en Ajustes → Avisos, marca «Horas del parte de Teams». A cada hora te avisa y, al tocar el aviso, se abre el parte.</p>`)}
   ${s('🗓 Mis turnos (tu horario de trabajo)', `<ol><li>En <strong>Agenda → «🗓 Mis turnos»</strong> (o tocando la tarjeta del turno en Inicio).</li><li><strong>Rellenar rápido:</strong> elige un turno arriba (🌅 Mañana, 🌇 Tarde, 🌙 Noche, 🏖️ Libre, ✈️ Vacaciones, 🩺 Baja…) y ve tocando los días del calendario. Pulsa «✋ Listo» al acabar.</li><li><strong>Un día especial</strong> (otras horas, un cambio con una compañera, formación): toca el día sin nada elegido arriba y pon la entrada, la salida y una nota.</li><li>Abajo ves las <strong>horas del mes</strong>, cuántas mañanas, tardes y noches, y las <strong>horas de cada semana</strong> comparadas con las que te tocan.</li></ol><p>En <strong>«⚙ Horarios y horas»</strong> pones a qué hora empieza y acaba cada turno y las horas semanales. Los días de vacaciones o baja entre semana restan su parte. Si una semana o un mes concreto te tocan otras horas, <strong>toca esa semana</strong> (o el «🎯 Te tocan…» del mes) y cambia el objetivo; «Volver al automático» lo deja como estaba. <strong>«📋 Copiar resumen»</strong> copia la lista del mes con el total, para comprobar la nómina o mandarla.</p>`)}
   ${s('🔁 Resumen para el relevo', `<p>En Inicio, <strong>«🔁 Relevo»</strong>. Prepara un texto con lo importante de tu turno para la compañera que entra: cuántos hay, quién está en abandono, quién se ha ido o ha vuelto, ingresos, quién está de salida, medicación dada y pendiente, incidencias y citas de hoy y mañana.</p><p>Elige cuántas horas ha durado tu turno, revisa el texto, añade lo que falte y cópialo en Teams.</p>`)}
@@ -3609,6 +3757,7 @@ function abrirInforme(n) {
       <div class="section-label">Incluir</div>
       <label class="check"><input type="checkbox" name="datos" checked> Datos de ingreso y de salud</label>
       <label class="check"><input type="checkbox" name="aband" ${(n.abandonos || []).length ? 'checked' : ''}> Abandonos</label>
+      <label class="check"><input type="checkbox" name="salidas" ${salidasDe(n).length ? 'checked' : ''}> Salidas con permiso (colegio, médico, actividades…)</label>
       <label class="check"><input type="checkbox" name="trat" ${tratamientosDe(n.id).length || puntualesDe(n.id).length ? 'checked' : ''}> Tratamientos, tomas y medicación puntual</label>
       <label class="check"><input type="checkbox" name="objetivos" checked> Objetivos y progreso</label>
       <label class="check"><input type="checkbox" name="animo" checked> Gráfico del estado de ánimo</label>
@@ -3617,7 +3766,7 @@ function abrirInforme(n) {
       <div class="field" style="margin-top:12px"><label>Valoración / conclusiones (opcional, aparece al final)</label><textarea name="valoracion"></textarea></div>`,
     alAceptar: async dlg => {
       const f = dlg.querySelector('form').elements;
-      const op = { desde: f.desde.value, hasta: f.hasta.value, datos: f.datos.checked, trat: f.trat.checked, aband: f.aband.checked, objetivos: f.objetivos.checked, animo: f.animo.checked, notas: f.notas.checked, contactos: f.contactos.checked, valoracion: f.valoracion.value.trim() };
+      const op = { desde: f.desde.value, hasta: f.hasta.value, datos: f.datos.checked, trat: f.trat.checked, aband: f.aband.checked, salidas: f.salidas.checked, objetivos: f.objetivos.checked, animo: f.animo.checked, notas: f.notas.checked, contactos: f.contactos.checked, valoracion: f.valoracion.value.trim() };
       if (op.desde > op.hasta) { toast('La fecha «desde» es posterior a «hasta»'); return false; }
       const nombre = `Informe ${nombreNino(n)} ${op.desde} a ${op.hasta}.pdf`.replace(/[\\/:*?"<>|]/g, '');
       const r = await window.api.pdf(htmlInforme(n, op), nombre);
@@ -3677,6 +3826,7 @@ function htmlInforme(n, op) {
 
   ${op.trat ? htmlTratInforme(n, op) : ''}
   ${op.aband ? htmlAbandonosInforme(n, op) : ''}
+  ${op.salidas ? htmlSalidasInforme(n, op) : ''}
 
   ${op.contactos && n.contactos.length ? `<h2>Contactos</h2><table>${n.contactos.map(c => `<tr><th>${esc(c.rol)}</th><td>${esc(c.nombre)} · ${esc(c.telefono)}</td></tr>`).join('')}</table>` : ''}
 
@@ -3717,6 +3867,11 @@ const ACCIONES = {
     editarObjetivo('meses', ym, `Mes de ${MESES[m - 1]} ${y}`, objMes(ym), auto); },
   turnosCopiar: async () => { toast(await copiarTexto(textoResumenTurnos()) ? 'Resumen del mes copiado' : 'No se ha podido copiar'); },
   plegarSinNota: () => { localStorage.setItem('sinnota-abierta', localStorage.getItem('sinnota-abierta') === '1' ? '0' : '1'); render(); },
+  diasBajaAb: () => modal({
+    titulo: 'Días para «Dar de baja»', ok: 'Guardar',
+    cuerpo: `<p class="muted" style="margin-top:0">A partir de cuántos días en abandono sale el botón «Dar de baja» en Inicio.</p><div class="field" style="max-width:160px"><label>Días</label><input type="number" name="dias" min="1" max="60" value="${diasBajaAb()}"></div>`,
+    alAceptar: dlg => { D.ajustes.diasBajaAb = Math.max(1, Math.min(60, Number(dlg.querySelector('[name=dias]').value) || 3)); guardar(); render(); },
+  }),
   abPolicia: d => { const n = nino(d.id), x = n && abandonoAbierto(n); if (x) { x.policia = true; guardar(); render(); toast('Apuntado: Policía avisada'); } },
   ordenNinos: d => { S.ordenNinos = d.o; render(); },
   parte: () => abrirParte(),
@@ -3828,6 +3983,7 @@ const ACCIONES = {
   editarHorario: () => { S.view = 'ajustes'; render(); setTimeout(() => { const t = $('#aj-horario'); if (t) { t.scrollIntoView({ block: 'center' }); t.focus(); } }, 50); },
   actualizarWeb: () => actualizarWeb(),
   listaMoviles: () => abrirListaMoviles(),
+  compararWord: () => abrirCompararWord(),
   cerrarAvisoVersion: () => { sessionStorage.setItem('version-cerrada', versionNueva || ''); versionNueva = null; pintarAvisoVersion(); },
   buscarActualizacion: async () => {
     const v = await buscarVersionWeb();
@@ -3960,7 +4116,8 @@ const ACCIONES = {
       titulo: 'Registrar salida', ok: 'Registrar salida',
       cuerpo: `<p class="muted" style="margin-top:0">La ficha y las notas se conservan; el niño pasa a la lista «Han salido». Cuando ya no las necesites, puedes generar un informe final y borrar la ficha.</p>
         <div class="grid2"><div class="field"><label>Fecha de salida</label><input type="date" name="fecha" value="${hoyISO()}"></div>
-        <div class="field"><label>Motivo / destino</label><input name="motivo" placeholder="Traslado a otro centro, mayoría de edad…"></div></div>`,
+        <div class="field"><label>Motivo / destino</label><input name="motivo" value="${esc(d.motivo || '')}" placeholder="Traslado a otro centro, mayoría de edad…"></div></div>
+        ${abandonoAbierto(n) ? '<p class="muted tiny">Está en abandono: al darle de baja deja de contar en el parte (ni como ingresado ni como abandono) desde ese día.</p>' : ''}`,
       alAceptar: dlg => {
         const f = dlg.querySelector('form').elements;
         n.baja = true; n.fechaBaja = f.fecha.value; n.motivoBaja = f.motivo.value.trim();

@@ -20,6 +20,14 @@ jobs:
         with:
           distribution: temurin
           java-version: 17
+      # Guarda las descargas de Android (Gradle/Maven) entre compilaciones: más rápido y sin «Too Many Requests»
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('apk/package.json') }}
+          restore-keys: gradle-${{ runner.os }}-
       - name: Preparar proyecto Android
         env:
           KS_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}

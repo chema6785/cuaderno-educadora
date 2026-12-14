@@ -763,3 +763,11 @@ body:has(#aviso-version) .view { padding-bottom: 120px; }
   .rec-tile .rec-movil { font-size: 12px; }
   .note-text { line-height: 1.6; }
 }
+
+/* Comparar con el Word del parte */
+.cw-h { margin: 16px 0 6px; font-size: 15px; }
+.cw-dif { display: flex; gap: 10px; align-items: flex-start; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; margin-bottom: 6px; background: var(--paper); font-weight: 400; color: var(--ink); font-size: 14px; cursor: pointer; }
+.cw-dif input { width: 18px; height: 18px; flex: none; margin-top: 2px; accent-color: var(--teal); }
+.cw-dif > span { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.cw-app { color: var(--coral); }
+.cw-word { color: var(--teal-dark); font-weight: 600; }
