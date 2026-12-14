@@ -2,7 +2,7 @@
 /* Cuaderno Educadora — interfaz. Todo el estado vive en `D` y se guarda cifrado vía window.api. */
 
 // ======================= Constantes =======================
-const VERSION_APP = '1.43.2'; // igual que package.json (preparar-web.js lo comprueba)
+const VERSION_APP = '1.43.3'; // igual que package.json (preparar-web.js lo comprueba)
 const ETIQUETAS = ['Conducta', 'Escuela', 'Salud', 'Emocional', 'Familia', 'Idioma', 'Convivencia', 'Logro', 'Ocio', 'Documentación'];
 const ANIMOS = {
   1: { face: '😢', txt: 'Muy mal' },
@@ -232,24 +232,63 @@ function toast(msg, ms = 2200) {
 // apuntan en D.borrados. Así, al pasar una copia entre PC y móvil, se pueden combinar sin perder nada.
 const COLECCIONES = ['ninos', 'notas', 'recordatorios', 'registros', 'tratamientos', 'tomas', 'salidas', 'partes', 'turnos'];
 let huellas = new Map();
-const huella = o => { const { mod, ...r } = o; return JSON.stringify(r); };
+const huella = o => { const { mod, modc, ...r } = o; return JSON.stringify(r); };
+// Cada campo de cada cosa guardada lleva su propia fecha de cambio (x.modc), para que al sincronizar
+// se junte lo cambiado en cada aparato (p. ej. el regreso apuntado en el móvil y otro dato tocado en el PC).
+// Los ajustes igual, en D.ajustesMod (menos los que son de cada aparato).
+let huellasCampo = new Map(), huellasAj = {};
+const AJ_LOCAL = ['nube', 'driveSubida'];
+const camposNino = n => { const o = {}; for (const k in n) if (k !== 'mod' && k !== 'modc') o[k] = JSON.stringify(n[k]); return o; };
+const camposAj = a => { const o = {}; for (const k in a || {}) if (!AJ_LOCAL.includes(k)) o[k] = JSON.stringify(a[k]); return o; };
 function tomarHuellas() {
   huellas = new Map();
   for (const c of COLECCIONES) for (const x of D[c]) huellas.set(x.id, huella(x));
+  huellasCampo = new Map(); for (const c of COLECCIONES) for (const x of D[c]) huellasCampo.set(x.id, camposNino(x));
+  huellasAj = camposAj(D.ajustes);
 }
 function sellar() {
   const ahora = new Date().toISOString(), vistos = new Map();
   for (const c of COLECCIONES) for (const x of D[c]) {
     const h = huella(x);
-    if (huellas.get(x.id) !== h) x.mod = ahora;
+    if (huellas.get(x.id) !== h) {
+      x.mod = ahora;
+      const antes = huellasCampo.get(x.id), ahoraC = camposNino(x);
+      if (antes) { x.modc ||= {}; for (const k of new Set([...Object.keys(antes), ...Object.keys(ahoraC)])) if (antes[k] !== ahoraC[k]) x.modc[k] = ahora; }
+      huellasCampo.set(x.id, ahoraC);
+    }
     vistos.set(x.id, h);
   }
   for (const id of huellas.keys()) if (!vistos.has(id)) D.borrados.push({ id, t: ahora });
+  { const aj = camposAj(D.ajustes); D.ajustesMod ||= {};
+    for (const k of new Set([...Object.keys(huellasAj), ...Object.keys(aj)])) if (huellasAj[k] !== aj[k]) D.ajustesMod[k] = ahora;
+    huellasAj = aj; }
   const limite = new Date(Date.now() - 400 * 86400000).toISOString();
   D.borrados = D.borrados.filter(b => b.t > limite);
   huellas = vistos;
 }
-function combinar(A, B) {
+// Junta dos versiones de la ficha de un niño campo a campo: gana el campo cambiado más tarde.
+// Sin fecha por campo (datos de antes), gana la ficha entera más reciente, como siempre.
+// Los abandonos se juntan uno a uno: un regreso apuntado en cualquier aparato no se pierde.
+function juntarNino(a, b, borr = new Map()) {
+  const out = { ...a, modc: { ...(a.modc || {}) } }, ma = a.modc || {}, mb = b.modc || {}, bGana = (b.mod || '') > (a.mod || '');
+  for (const k of new Set([...Object.keys(a), ...Object.keys(b)])) {
+    if (k === 'mod' || k === 'modc' || k === 'abandonos') continue;
+    const ta = ma[k], tb = mb[k];
+    if (ta || tb ? (tb || '') > (ta || '') : bGana) { if (k in b) out[k] = b[k]; else delete out[k]; if (tb) out.modc[k] = tb; }
+  }
+  if (!a.abandonos && !b.abandonos) { out.mod = [a.mod || '', b.mod || ''].sort().pop(); return out; }
+  const ab = new Map();
+  const nuevoGana = (ta, tb) => (ta || tb ? (tb || '') > (ta || '') : bGana);
+  for (const x of a.abandonos || []) ab.set(x.id, x);
+  for (const x of b.abandonos || []) { const y = ab.get(x.id);
+    if (!y) ab.set(x.id, x);
+    else if (JSON.stringify(x) !== JSON.stringify(y)) { if (x.vuelta && !y.vuelta) ab.set(x.id, x); else if (!(y.vuelta && !x.vuelta) && nuevoGana(ma.abandonos, mb.abandonos)) ab.set(x.id, x); } }
+  out.abandonos = [...ab.values()].filter(x => !borr.has(x.id));
+  if ((mb.abandonos || '') > (ma.abandonos || '')) out.modc.abandonos = mb.abandonos;
+  out.mod = [a.mod || '', b.mod || ''].sort().pop();
+  return out;
+}
+function combinar(A, B, { ajustes = true } = {}) {
   const borr = new Map();
   for (const b of [...(A.borrados || []), ...(B.borrados || [])]) if (!borr.has(b.id) || borr.get(b.id) < b.t) borr.set(b.id, b.t);
   const out = { ...A, borrados: [...borr].map(([id, t]) => ({ id, t })) };
@@ -259,7 +298,7 @@ function combinar(A, B) {
     for (const x of B[c] || []) {
       const a = m.get(x.id);
       if (!a) { m.set(x.id, x); nuevos.add(x.id); }
-      else if ((x.mod || '') > (a.mod || '') && huella(x) !== huella(a)) { m.set(x.id, x); cambiados.add(x.id); }
+      else if (huella(x) !== huella(a)) { const j = juntarNino(a, x, borr); if (huella(j) !== huella(a)) { m.set(x.id, j); cambiados.add(x.id); } }
     }
     out[c] = [...m.values()].filter(x => {
       const muerto = borr.has(x.id) && borr.get(x.id) >= (x.mod || '');
@@ -271,6 +310,17 @@ function combinar(A, B) {
   }
   // Las correcciones de darija de los pictogramas se juntan (manda lo de este aparato)
   if (A.ajustes || B.ajustes) out.ajustes = { ...(A.ajustes || {}), picDarija: { ...(B.ajustes?.picDarija || {}), ...(A.ajustes?.picDarija || {}) } };
+  // El resto de ajustes (los del mismo usuario en otro aparato): gana el cambiado más tarde; si uno no lo tiene, se coge el del otro
+  if (ajustes && B.ajustes) {
+    const ma = A.ajustesMod || {}, mb = B.ajustesMod || {}; out.ajustesMod = { ...ma };
+    for (const k of new Set([...Object.keys(A.ajustes || {}), ...Object.keys(B.ajustes)])) {
+      if (AJ_LOCAL.includes(k) || k === 'picDarija') continue;
+      const tieneA = !!A.ajustes && k in A.ajustes, tieneB = k in B.ajustes, bNuevo = (mb[k] || '') > (ma[k] || '');
+      if (!(bNuevo || (!tieneA && !ma[k]))) continue;
+      if (JSON.stringify(B.ajustes[k]) !== JSON.stringify(out.ajustes[k])) { if (tieneB) out.ajustes[k] = B.ajustes[k]; else delete out.ajustes[k]; st.actualizados++; }
+      if (bNuevo) out.ajustesMod[k] = mb[k];
+    }
+  }
   return { data: out, st };
 }
 
@@ -690,6 +740,7 @@ function vInicio() {
       </div>
     </div>
     <div class="dash-col">
+      ${tarjetaFechasMal()}
       ${tarjetaFuera()}
       ${tarjetaSalidas()}
       ${tarjetaMedicacion()}
@@ -2582,6 +2633,22 @@ function tarjetaAbandonos(n) {
 }
 // Tarjeta en Inicio: quién está fuera ahora
 const diasBajaAb = () => Number(D.ajustes.diasBajaAb) || 3;
+// Fechas imposibles en una ficha (p. ej. «2036» por una errata): una entrada futura hace que no cuente en el parte
+function fechasMal(n) {
+  const hoy = hoyISO(), mal = [];
+  if (n.fechaLlegada && (n.fechaLlegada > hoy || n.fechaLlegada < '2000-01-01')) mal.push(['fechaLlegada', `fecha de entrada ${fmtNum(n.fechaLlegada)}`]);
+  if (n.alta && (n.alta.slice(0, 10) > hoy || n.alta < '2000-01-01')) mal.push(['ingresoF', `ingreso en el centro ${fmtNum(n.alta.slice(0, 10))}`]);
+  if (n.fechaNacimiento && (n.fechaNacimiento > hoy || n.fechaNacimiento < addDays(hoy, -365 * 30))) mal.push(['fechaNacimiento', `nacimiento ${fmtNum(n.fechaNacimiento)}`]);
+  if (n.fechaResena && n.fechaResena > hoy) mal.push(['fechaResena', `reseña ${fmtNum(n.fechaResena)}`]);
+  return mal;
+}
+function tarjetaFechasMal() {
+  const l = D.ninos.filter(n => !n.baja && !n.ejemplo).map(n => [n, fechasMal(n)]).filter(([, m]) => m.length);
+  if (!l.length) return '';
+  return `<div class="card"><div class="card-title"><h2>⚠ Fechas que no cuadran</h2></div>
+    <p class="muted tiny" style="margin:0 0 8px">Seguramente es una errata en el año. Una fecha de entrada o de ingreso futura hace que el niño no cuente en el parte.</p>
+    ${l.map(([n, m]) => `<div class="ab-aviso" style="cursor:pointer" data-action="abrirNino" data-id="${n.id}">${esc(nombreNino(n))}: ${esc(m.map(x => x[1]).join(', '))} → toca para abrir la ficha</div>`).join('')}</div>`;
+}
 function tarjetaFuera() {
   const fuera = ninosFuera(); if (!fuera.length) return '';
   const sinPol = fuera.filter(n => !abandonoAbierto(n).policia).length;
@@ -3913,6 +3980,8 @@ function abrirFormNino(existente, inicial = {}) {
         n[k] = f.elements[k].value.trim();
       if (!n.nombre && !n.codigo) { toast('Pon un nombre o un código'); return false; }
       { const fi = f.elements.ingresoF.value, hi = f.elements.ingresoH.value; n.alta = fi ? `${fi}T${hi || '00:00'}` : ''; }
+      { const mal = fechasMal(n);
+        if (mal.length) { toast(`Revisa la ${mal[0][1]}: no puede ser${mal[0][0] === 'fechaNacimiento' ? '' : ' del futuro'}. ¿Errata en el año?`, 6000); f.elements[mal[0][0]]?.focus(); return false; } }
       n.ubicacion = n.ubicacion.toUpperCase().replace(/\s+/g, '');
       if (n.fechaNacimiento) n.anioNacimiento = ''; // con la fecha completa ya no hace falta el año suelto
       n.traidoPor = quienTrajo(n.traidoPor);
@@ -4391,7 +4460,7 @@ const ACCIONES = {
   abVuelto: d => haVuelto(nino(d.id)),
   abEditar: d => { const n = nino(d.id); abrirFormAbandono(n, n.abandonos.find(x => x.id === d.ab)); },
   abBorrar: d => confirmar('Borrar abandono', 'Se quita este abandono del historial del niño.', 'Borrar', () => {
-    const n = nino(d.id); n.abandonos = n.abandonos.filter(x => x.id !== d.ab); guardar(); render();
+    const n = nino(d.id); n.abandonos = n.abandonos.filter(x => x.id !== d.ab); D.borrados.push({ id: d.ab, t: new Date().toISOString() }); guardar(); render();
   }),
   reactivarNino: d => { const n = nino(d.id); n.baja = false; delete n.fechaBaja; guardar(); render(); },
   borrarNino: d => {
@@ -4530,7 +4599,7 @@ function abrirImportar(file, { titulo = 'Abrir una copia', aviso = '', despues }
           D = r.data; normalizar(); await window.api.save(D); toast('Copia restaurada');
         } else {
           const otro = r.data; otro.ninos ||= []; otro.notas ||= []; otro.recordatorios ||= []; otro.borrados ||= [];
-          const { data, st } = combinar(D, otro);
+          const { data, st } = combinar(D, otro, { ajustes: !!despues });
           D = data; normalizar(); await window.api.save(D);
           toast(st.nuevos + st.actualizados + st.borrados ? `Combinado: ${st.nuevos} nuevos, ${st.actualizados} actualizados, ${st.borrados} borrados` : 'Ya estaba todo al día');
         }
