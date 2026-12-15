@@ -336,6 +336,14 @@
       setTimeout(() => { try { w.focus(); w.print(); } catch (_) {} }, 500);
       return true;
     },
+    // PDF ya hecho (bytes): se descarga; en la APK se elige dónde guardarlo o a quién enviarlo
+    guardarPdf: async (bytes, nombre) => {
+      if (window.nativo) return window.nativo.guardarPdf(bytes, nombre);
+      const url = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }));
+      const a = document.createElement('a'); a.href = url; a.download = nombre;
+      document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 60000);
+      return true;
+    },
     dataFolder: null,
   };
 

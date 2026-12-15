@@ -2,7 +2,7 @@
 /* Cuaderno Educadora — interfaz. Todo el estado vive en `D` y se guarda cifrado vía window.api. */
 
 // ======================= Constantes =======================
-const VERSION_APP = '1.43.4'; // igual que package.json (preparar-web.js lo comprueba)
+const VERSION_APP = '1.44.0'; // igual que package.json (preparar-web.js lo comprueba)
 const ETIQUETAS = ['Conducta', 'Escuela', 'Salud', 'Emocional', 'Familia', 'Idioma', 'Convivencia', 'Logro', 'Ocio', 'Documentación'];
 const ANIMOS = {
   1: { face: '😢', txt: 'Muy mal' },
@@ -767,7 +767,7 @@ function vNinos() {
   return `
   <div class="view-head">
     <h1>Niños</h1>
-    <div class="actions"><button class="btn" data-action="compararWord">📄 Comparar con Word</button><button class="btn" data-action="listaMoviles">📱 Móviles</button><button class="btn" data-action="pegarTeams">📋 Pegar desde Teams</button><button class="btn primary" data-action="nuevoNino">+ Nuevo niño</button></div>
+    <div class="actions"><button class="btn" data-action="compararWord">📄 Comparar con Word</button><button class="btn" data-action="listaMoviles">📱 Móviles</button><button class="btn" data-action="pdfCaras">🖨 PDF con caras</button><button class="btn" data-action="pegarTeams">📋 Pegar desde Teams</button><button class="btn primary" data-action="nuevoNino">+ Nuevo niño</button></div>
   </div>
   ${(cc => cc ? `<div class="camas-barra">
     <div class="camas-txt">🛏 <strong>${cc.libres.length} camas libres</strong> · ${cc.ocupadas} ocupadas de ${cc.total}${cc.sinCama.length ? ` · <span style="color:var(--coral)">${cc.sinCama.length} sin cama</span>` : ''}</div>
@@ -3580,7 +3580,7 @@ function vAyuda() {
       <li>La foto: en Teams, clic derecho en la foto (en el móvil, mantenla pulsada) → <strong>«Copiar imagen»</strong>, y en la app <strong>«📋 Pegar foto»</strong> (en «Pegar desde Teams» o en «Editar ficha»). En el ordenador también vale Ctrl+V.</li></ol>
       <p>Entiende el formato de los mensajes de ingreso (Nombre, F. nacimiento, Lugar nacimiento, F. entrada, Documentación, Reseñado, Ubicación), aunque tengan erratas. Si la fecha de entrada está vacía, usa la fecha del mensaje. «Procedente de…» se guarda como <strong>centro de procedencia</strong>.</p>
       <p>Si pegas también el <strong>parte con los ABANDONOS</strong>, la app busca a esos niños en tu cuaderno y te ofrece registrarles la salida.</p>`)}
-  ${s('📄 Informes', `<p>En la ficha, <strong>«📄 Informe PDF»</strong>: elige las fechas y qué incluir. Puedes añadir una valoración final. ${window.api.esWeb ? 'En el móvil se abre el informe y eliges <strong>«Guardar como PDF»</strong>.' : 'Se guarda donde elijas y se abre solo.'}</p>`)}
+  ${s('📄 Informes', `<p>En Niños, <strong>«🖨 PDF con caras»</strong>: hojas A4 con la cara, el nombre, la cama y la sección de cada niño, para imprimir.</p><p>En la ficha, <strong>«📄 Informe PDF»</strong>: elige las fechas y qué incluir. Puedes añadir una valoración final. ${window.api.esWeb ? 'En el móvil se abre el informe y eliges <strong>«Guardar como PDF»</strong>.' : 'Se guarda donde elijas y se abre solo.'}</p>`)}
   ${s('🔒 Seguridad, huella y copias', `<ul>
       <li>Todo se guarda <strong>cifrado en este dispositivo</strong>. Solo sale a internet si activas «Guardar en la nube» (Google Drive), y sale cifrado: nadie puede leerlo sin tu contraseña.</li>
       <li><strong>Si olvidas la contraseña, no se pueden recuperar los datos.</strong> Apúntala en un sitio seguro.</li>
@@ -4144,6 +4144,149 @@ function abrirFormObjetivo(n, o) {
   });
 }
 
+// ======================= PDF con las caras (A4) =======================
+// El PDF se escribe aquí mismo, sin librerías: así sale igual en el PC, en la web y en la APK.
+const PDF_ANCHOS = {
+  F1: '278 278 355 556 556 889 667 191 333 333 389 584 278 333 278 278 556 556 556 556 556 556 556 556 556 556 278 278 584 584 584 556 1015 667 667 722 722 667 611 778 722 278 500 667 556 833 722 778 667 778 722 667 611 722 667 944 667 667 611 278 278 278 469 556 333 556 556 500 556 556 278 556 556 222 222 500 222 833 556 556 556 556 333 500 278 556 500 722 500 500 500 334 260 334 584'.split(' ').map(Number),
+  F2: '278 333 474 556 556 889 722 238 333 333 389 584 278 333 278 278 556 556 556 556 556 556 556 556 556 556 333 333 584 584 584 611 975 722 722 722 722 667 611 778 722 278 556 722 611 833 722 778 667 778 722 667 611 722 667 944 667 667 611 333 278 333 584 556 333 556 611 556 611 556 333 611 611 278 278 556 278 889 611 611 611 611 389 556 333 611 556 778 556 556 500 389 280 389 584'.split(' ').map(Number),
+};
+// Letras que tiene la fuente del PDF (las demás, sin tilde o «?»)
+const pdfLetras = t => [...String(t ?? '').normalize('NFC').replace(/[–—]/g, '-').replace(/[‘’]/g, "'").replace(/[“”]/g, '"')].map(c => {
+  if (/[\x20-\x7e\xa1-\xff]/.test(c)) return c;
+  const raras = { Ł: 'L', ł: 'l', Đ: 'D', đ: 'd', ı: 'i', Œ: 'OE', œ: 'oe' }; if (raras[c]) return raras[c];
+  const b = c.normalize('NFD').replace(/[\u0300-\u036f]/g, ''); return /^[\x20-\x7e]+$/.test(b) ? b : '?';
+}).join('');
+function pdfAncho(t, tam, fu) {
+  let w = 0;
+  for (const c of pdfLetras(t)) w += PDF_ANCHOS[fu][c.normalize('NFD').charCodeAt(0) - 32] ?? 556;
+  return w * tam / 1000;
+}
+// Parte un texto en líneas que caben; la última se corta con «...» si no hay más sitio
+function pdfLineas(t, ancho, tam, fu, max) {
+  const out = []; let l = '';
+  for (const p of pdfLetras(t).split(/\s+/).filter(Boolean)) {
+    if (!l || pdfAncho(l + ' ' + p, tam, fu) <= ancho) l = l ? l + ' ' + p : p;
+    else { out.push(l); l = p; }
+  }
+  if (l) out.push(l);
+  const cab = out.slice(0, max); if (out.length > max) cab[max - 1] = out.slice(max - 1).join(' ');
+  return cab.map(x => { if (pdfAncho(x, tam, fu) <= ancho) return x; while (x && pdfAncho(x + '...', tam, fu) > ancho) x = x.slice(0, -1); return x.trim() + '...'; });
+}
+// hojas: [{ ops: [texto de dibujo], fotos: [índices] }] · fotos: [{ bytes, w, h }] (JPEG)
+function pdfMontar(hojas, fotos, titulo) {
+  const bin = t => Uint8Array.from(t, c => c.charCodeAt(0) & 255), partes = [], pos = []; let largo = 0;
+  const echar = x => { const b = typeof x === 'string' ? bin(x) : x; partes.push(b); largo += b.length; };
+  const obj = (n, cab, datos) => { pos[n] = largo; echar(n + ' 0 obj\n' + cab); if (datos) { echar('\nstream\n'); echar(datos); echar('\nendstream'); } echar('\nendobj\n'); };
+  const F0 = 6, H0 = F0 + fotos.length; // fotos desde el 6; luego hoja y contenido de dos en dos
+  echar('%PDF-1.4\n%\xe2\xe3\xcf\xd3\n');
+  obj(1, '<< /Type /Catalog /Pages 2 0 R >>');
+  obj(2, '<< /Type /Pages /Count ' + hojas.length + ' /Kids [' + hojas.map((_, i) => (H0 + i * 2) + ' 0 R').join(' ') + '] >>');
+  obj(3, '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>');
+  obj(4, '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>');
+  obj(5, '<< /Title (' + pdfEsc(titulo) + ') >>');
+  fotos.forEach((x, i) => obj(F0 + i, '<< /Type /XObject /Subtype /Image /Width ' + x.w + ' /Height ' + x.h + ' /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ' + x.bytes.length + ' >>', x.bytes));
+  hojas.forEach((h, i) => {
+    const n = H0 + i * 2, c = bin(h.ops.join('\n'));
+    obj(n, '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595.28 841.89] /Contents ' + (n + 1) + ' 0 R /Resources << /Font << /F1 3 0 R /F2 4 0 R >> /XObject << ' + h.fotos.map(k => '/I' + k + ' ' + (F0 + k) + ' 0 R').join(' ') + ' >> >> >>');
+    obj(n + 1, '<< /Length ' + c.length + ' >>', c);
+  });
+  const xref = largo, total = H0 + hojas.length * 2;
+  echar('xref\n0 ' + total + '\n0000000000 65535 f \n' + pos.slice(1).map(p => String(p).padStart(10, '0') + ' 00000 n \n').join(''));
+  echar('trailer\n<< /Size ' + total + ' /Root 1 0 R /Info 5 0 R >>\nstartxref\n' + xref + '\n%%EOF\n');
+  const out = new Uint8Array(largo); let p = 0; for (const b of partes) { out.set(b, p); p += b.length; }
+  return out;
+}
+const pdfEsc = t => pdfLetras(t).replace(/[\\()]/g, '\\$&');
+// Cara cuadrada en JPEG: la encuadrada (n.cara) o, si no hay, la parte de arriba de la foto
+function caraJpeg(n) {
+  const src = srcCara(n); if (!src) return Promise.resolve(null);
+  return new Promise(res => {
+    const img = new Image();
+    img.onerror = () => res(null);
+    img.onload = () => {
+      const lado = Math.min(img.naturalWidth, img.naturalHeight), L = Math.min(600, lado), c = document.createElement('canvas'); c.width = c.height = L;
+      const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, L, L);
+      g.drawImage(img, (img.naturalWidth - lado) / 2, (img.naturalHeight - lado) * 0.2, lado, lado, 0, 0, L, L);
+      const b = atob(c.toDataURL('image/jpeg', 0.9).split(',')[1]);
+      res({ bytes: Uint8Array.from(b, x => x.charCodeAt(0)), w: L, h: L });
+    };
+    img.src = src;
+  });
+}
+// Tamaños en mm: 12 por hoja (foto de 4,8 cm) o 20 por hoja (foto de 3,8 cm)
+const CARAS_TAM = { 12: { col: 3, fil: 4, foto: 48, nom: 11, det: 10 }, 20: { col: 4, fil: 5, foto: 38, nom: 9, det: 8.5 } };
+// Niños del PDF en grupos por sección (Módulos de Ajustes), cada uno ordenado por cama
+// (los que están en abandono salen igual que los demás, sin ponerlo)
+function gruposCaras({ seccion = '' } = {}) {
+  const l = D.ninos.filter(n => !n.baja && !n.ejemplo).sort(porCama), g = [];
+  for (const m of modulos()) g.push({ k: String(m.i), titulo: m.nombre, sub: 'Literas ' + m.desde + ' a ' + m.hasta, ninos: l.filter(n => moduloDe(n)?.i === m.i) });
+  g.push({ k: 'sin', titulo: modulos().length ? 'Sin sección' : '', sub: '', ninos: l.filter(n => !moduloDe(n)) });
+  return g.filter(x => x.ninos.length && (seccion === '' || x.k === seccion));
+}
+async function pdfCaras(grupos, porHoja, avisar = () => {}) {
+  const T = CARAS_TAM[porHoja], mm = 72 / 25.4, W = 210, H = 297, M = 10, CAB = 14, PIE = 7;
+  const cw = (W - 2 * M) / T.col, ch = (H - 2 * M - CAB - PIE) / T.fil, fotos = [], hojas = [];
+  const total = grupos.reduce((a, g) => a + g.ninos.length, 0); let hechos = 0, sinFoto = 0;
+  const color = h => [1, 3, 5].map(i => (parseInt(h.slice(i, i + 2), 16) / 255).toFixed(3)).join(' ');
+  for (const g of grupos) for (let i = 0; i < g.ninos.length; i += porHoja) {
+    const ops = [], usa = [];
+    const texto = (t, x, y, tam, fu, col, donde = 'i') => { const a = pdfAncho(t, tam, fu) / mm; if (donde === 'c') x -= a / 2; if (donde === 'd') x -= a;
+      ops.push('BT /' + fu + ' ' + tam + ' Tf ' + color(col) + ' rg ' + (x * mm).toFixed(2) + ' ' + ((H - y) * mm).toFixed(2) + ' Td (' + pdfEsc(t) + ') Tj ET'); };
+    const caja = (x, y, w, h, como) => ops.push((x * mm).toFixed(2) + ' ' + ((H - y - h) * mm).toFixed(2) + ' ' + (w * mm).toFixed(2) + ' ' + (h * mm).toFixed(2) + ' re ' + como);
+    texto(pdfLineas(g.titulo || 'Niños del centro', 115 * mm, 17, 'F2', 1)[0], M, M + 5.5, 17, 'F2', '#154c4a');
+    texto([D.ajustes.centro, g.sub, g.ninos.length + (g.ninos.length === 1 ? ' niño' : ' niños')].filter(Boolean).join(' · '), M, M + 10.2, 9, 'F1', '#555555');
+    texto('CONFIDENCIAL', W - M, M + 5, 9, 'F2', '#c9533d', 'd'); texto(fmtNum(hoyISO()), W - M, M + 10.2, 9, 'F1', '#555555', 'd');
+    ops.push(color('#1f6f6b') + ' rg'); caja(M, M + 12, W - 2 * M, 0.5, 'f');
+    for (const [j, n] of g.ninos.slice(i, i + porHoja).entries()) {
+      const x = M + (j % T.col) * cw, y = M + CAB + Math.floor(j / T.col) * ch, cx = x + cw / 2, fx = cx - T.foto / 2, fy = y + 1.2;
+      const foto = await caraJpeg(n);
+      if (foto) { const k = fotos.push(foto) - 1; usa.push(k); const s = (T.foto * mm).toFixed(2);
+        ops.push('q ' + s + ' 0 0 ' + s + ' ' + (fx * mm).toFixed(2) + ' ' + ((H - fy - T.foto) * mm).toFixed(2) + ' cm /I' + k + ' Do Q'); }
+      else { sinFoto++; ops.push(color('#eeeeee') + ' rg'); caja(fx, fy, T.foto, T.foto, 'f'); texto(iniciales(n), cx, fy + T.foto / 2 + 2, 30, 'F2', '#999999', 'c'); texto('Sin foto', cx, fy + T.foto / 2 + 9, 9, 'F1', '#777777', 'c'); }
+      ops.push(color('#999999') + ' RG 0.5 w'); caja(fx, fy, T.foto, T.foto, 'S');
+      const alto = T.nom * 0.4; let ty = fy + T.foto + alto;
+      let tn = T.nom, ln = pdfLineas(nombreNino(n), (cw - 3) * mm, tn, 'F2', 2); // si no cabe en dos líneas, letra algo más pequeña
+      while (ln.at(-1)?.endsWith('...') && tn > T.nom * 0.7) ln = pdfLineas(nombreNino(n), (cw - 3) * mm, tn -= 0.5, 'F2', 2);
+      for (const t of ln) { texto(t, cx, ty, tn, 'F2', '#111111', 'c'); ty += alto; }
+      const det = [n.ubicacion ? 'Cama ' + n.ubicacion : 'Sin cama', moduloDe(n)?.nombre || (modulos().length ? 'Sin sección' : '')].filter(Boolean).join(' · ');
+      texto(pdfLineas(det, (cw - 2) * mm, T.det, 'F1', 1)[0], cx, ty, T.det, 'F1', '#154c4a', 'c');
+      avisar(++hechos, total);
+    }
+    hojas.push({ ops, fotos: usa, texto });
+  }
+  hojas.forEach((h, i) => h.texto('Hoja ' + (i + 1) + ' de ' + hojas.length, W / 2, H - M + 1, 8, 'F1', '#777777', 'c'));
+  return { bytes: pdfMontar(hojas, fotos, 'Caras de los niños'), hojas: hojas.length, sinFoto, total };
+}
+function abrirPdfCaras() {
+  if (!gruposCaras().length) return toast('Todavía no hay niños en el centro');
+  const leer = dlg => { const f = dlg.querySelector('form').elements; return { seccion: f.seccion.value, porHoja: Number(f.porHoja.value) }; };
+  modal({
+    titulo: '🖨 PDF con las caras', ok: 'Crear PDF',
+    cuerpo: `<p class="muted" style="margin-top:0">Hojas A4 con la cara, el nombre, la cama y la sección de cada niño, por orden de cama.</p>
+      <div class="grid2">
+        <div class="field"><label>Sección</label><select name="seccion"><option value="">Todas (cada una empieza en hoja nueva)</option>${gruposCaras().filter(g => g.titulo).map(g => `<option value="${g.k}">${esc(g.titulo)} (${g.ninos.length})</option>`).join('')}</select></div>
+        <div class="field"><label>Tamaño</label><select name="porHoja"><option value="12">Grande: 12 por hoja (foto de 4,8 cm)</option><option value="20">Mediano: 20 por hoja (foto de 3,8 cm)</option></select></div>
+      </div>
+      <div class="parte-info" id="caras-info" style="margin-top:12px"></div>
+      ${modulos().length ? '' : '<p class="muted tiny">No hay secciones puestas. Se ponen en Ajustes → Módulos, con las literas de cada una.</p>'}
+      <p class="muted tiny">⚠ El PDF no va cifrado: lleva fotos y nombres de menores. Guárdalo en un sitio seguro y bórralo cuando no haga falta.</p>`,
+    alAbrir: dlg => {
+      const pintar = () => { const o = leer(dlg), g = gruposCaras(o), l = g.flatMap(x => x.ninos), sin = l.filter(n => !srcCara(n));
+        dlg.querySelector('#caras-info').innerHTML = `<strong>${l.length}</strong> niños · <strong>${g.reduce((a, x) => a + Math.ceil(x.ninos.length / o.porHoja), 0)}</strong> hojas${sin.length ? `<br>Sin foto (salen con sus iniciales): ${esc(sin.map(nombreNino).join(', '))}` : ''}`; };
+      dlg.querySelector('form').addEventListener('change', pintar); pintar();
+    },
+    alAceptar: async dlg => {
+      const o = leer(dlg), g = gruposCaras(o);
+      if (!g.length) { toast('No hay niños con esa elección'); return false; }
+      try {
+        const r = await pdfCaras(g, o.porHoja, (a, b) => { if (a % 10 === 0 || a === b) dlg.querySelector('#caras-info').textContent = `Preparando ${a} de ${b}…`; });
+        const ok = await window.api.guardarPdf(r.bytes, `Caras ${o.seccion !== '' ? g[0].titulo + ' ' : ''}${hoyISO()}.pdf`.replace(/[\\/:*?"<>|]/g, ''));
+        if (ok) toast(`PDF creado: ${r.total} niños en ${r.hojas} ${r.hojas === 1 ? 'hoja' : 'hojas'}`);
+      } catch (e) { toast('No se pudo crear el PDF: ' + (e.message || e), 6000); return false; }
+    },
+  });
+}
+
 // ======================= Informe PDF =======================
 function abrirInforme(n) {
   const notas = notasDe(n.id);
@@ -4389,6 +4532,7 @@ const ACCIONES = {
   editarHorario: () => { S.view = 'ajustes'; render(); setTimeout(() => { const t = $('#aj-horario'); if (t) { t.scrollIntoView({ block: 'center' }); t.focus(); } }, 50); },
   actualizarWeb: () => actualizarWeb(),
   listaMoviles: () => abrirListaMoviles(),
+  pdfCaras: () => abrirPdfCaras(),
   compararWord: () => abrirCompararWord(),
   cerrarAvisoVersion: () => { sessionStorage.setItem('version-cerrada', versionNueva || ''); versionNueva = null; pintarAvisoVersion(); },
   buscarActualizacion: async () => {

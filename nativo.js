@@ -25,6 +25,14 @@
     return true;
   };
 
+  // PDF (bytes): Filesystem guarda en binario cuando recibe base64 sin «encoding»
+  N.guardarPdf = async (bytes, nombre) => {
+    let b = ''; for (let i = 0; i < bytes.length; i += 32768) b += String.fromCharCode.apply(null, bytes.subarray(i, i + 32768));
+    const r = await P.Filesystem.writeFile({ path: nombre, data: btoa(b), directory: 'CACHE' });
+    try { await P.Share.share({ title: nombre, files: [r.uri], dialogTitle: 'Guardar, imprimir o enviar ' + nombre }); } catch (_) {}
+    return true;
+  };
+
   // ---------- Google Drive: el permiso se pide en Chrome y vuelve con cuadernoedu://oauth ----------
   N.abrirOAuth = url => { sessionStorage.setItem('fuera-ok', '1'); return P.Browser.open({ url }); };
   function recibir(u) {
